@@ -1,0 +1,9 @@
+{
+  // Use the workspace TypeScript so typescript-plugin-css-modules gives class-name completion.
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "editor.formatOnSave": true,
+  "css.lint.validProperties": ["composes"],
+  "eslint.useFlatConfig": true
+}

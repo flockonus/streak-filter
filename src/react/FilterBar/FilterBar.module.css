@@ -1,0 +1,22 @@
+@layer streak-filter {
+  .root {
+    composes: theme from '../../styles/theme.module.css';
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    padding: 2px 6px;
+    background: var(--_bg);
+    border: 1px solid var(--_border);
+    border-radius: var(--_radius);
+  }
+
+  .root:focus-within {
+    border-color: var(--_accent);
+  }
+
+  .placeholder {
+    color: var(--_fg-muted);
+  }
+}

@@ -1,0 +1,14 @@
+{
+  // Emits the public .d.ts files only (JS comes from Vite). Used by `npm run build`.
+  "extends": "./tsconfig.lib.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "./src",
+    "outDir": "./dist/types",
+    "plugins": [],
+    "tsBuildInfoFile": null
+  },
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.bench.ts", "src/test"]
+}

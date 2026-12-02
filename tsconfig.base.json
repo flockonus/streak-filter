@@ -1,0 +1,33 @@
+{
+  // Shared compiler options. Every project below extends this; none of them emit JS
+  // (Vite does that) — tsc is used for type-checking and, in tsconfig.build.json, .d.ts output.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "jsx": "react-jsx",
+    "types": [],
+
+    // Correctness
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    // Not enabling noPropertyAccessFromIndexSignature: it would force `styles['root']` for
+    // CSS Modules. Class-name typos are caught in-editor by typescript-plugin-css-modules.
+
+    // Every file must be transpilable in isolation (Vite/Rolldown/oxc transform per-file).
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  }
+}

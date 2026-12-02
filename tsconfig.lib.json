@@ -1,0 +1,14 @@
+{
+  // The shipped library: React layer + core, with DOM available.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    // Shipped code: see tsconfig.core.json.
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "plugins": [{ "name": "typescript-plugin-css-modules" }],
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.lib.tsbuildinfo"
+  },
+  "include": ["src"]
+}

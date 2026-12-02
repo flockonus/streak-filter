@@ -1,0 +1,38 @@
+/*
+ * Theming contract.
+ *
+ * Hosts theme the component by setting public `--sf-*` custom properties on any ancestor
+ * (e.g. mapping them to their design-system tokens). Internally we only read the private
+ * `--_*` aliases, which fall back to defaults — so we never overwrite a host's value.
+ *
+ * Every component root (including portaled popovers, which don't inherit from the bar)
+ * `composes: theme` from this file.
+ *
+ * Everything lives in the `streak-filter` cascade layer: any unlayered host CSS wins without
+ * specificity tricks or !important.
+ */
+@layer streak-filter {
+  .theme {
+    --_accent: var(--sf-accent, #2563eb);
+    --_fg: var(--sf-fg, #1f2937);
+    --_fg-muted: var(--sf-fg-muted, #6b7280);
+    --_bg: var(--sf-bg, #ffffff);
+    --_border: var(--sf-border, #d1d5db);
+    --_radius: var(--sf-radius, 6px);
+    --_font: var(--sf-font, system-ui, -apple-system, 'Segoe UI', sans-serif);
+    --_font-size: var(--sf-font-size, 13px);
+
+    /* Defensive root: don't inherit typography/box model quirks from the host page (Gmail). */
+    box-sizing: border-box;
+    font-family: var(--_font);
+    font-size: var(--_font-size);
+    line-height: 1.4;
+    color: var(--_fg);
+  }
+
+  .theme *,
+  .theme *::before,
+  .theme *::after {
+    box-sizing: inherit;
+  }
+}

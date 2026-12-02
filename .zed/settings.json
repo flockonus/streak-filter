@@ -1,0 +1,17 @@
+// Project settings for Zed — keep in sync with .vscode/settings.json.
+{
+  "lsp": {
+    // Same CSS language server as VS Code: `composes` is CSS Modules syntax, not standard CSS.
+    "vscode-css-language-server": {
+      "settings": {
+        "css": { "lint": { "validProperties": ["composes"] } }
+      }
+    },
+    // Use the workspace TypeScript so typescript-plugin-css-modules (tsconfig "plugins") loads.
+    "vtsls": {
+      "settings": {
+        "typescript": { "tsdk": "node_modules/typescript/lib" }
+      }
+    }
+  }
+}

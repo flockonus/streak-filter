@@ -1,0 +1,10 @@
+{
+  // Solution file: editors and `tsc -b` discover the projects below.
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.core.json" },
+    { "path": "./tsconfig.lib.json" },
+    { "path": "./tsconfig.demo.json" },
+    { "path": "./tsconfig.node.json" }
+  ]
+}

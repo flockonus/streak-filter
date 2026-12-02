@@ -8,13 +8,24 @@ export interface ChipProps {
   editing: boolean;
   /** Selected by Backspace: the next Backspace removes it. */
   selected?: boolean;
+  /** Knocked out by a conflicting filter: falls away, then `onLeft` drops it. */
+  leaving?: boolean;
+  onLeft?: () => void;
   onRemove: () => void;
   /** The chip's parts: segments, or the live draft while editing. */
   children: ReactNode;
 }
 
 /** A `[column, operator, value]` filter in the bar, with a remove button. */
-export function Chip({ label, editing, selected = false, onRemove, children }: ChipProps) {
+export function Chip({
+  label,
+  editing,
+  selected = false,
+  leaving = false,
+  onLeft,
+  onRemove,
+  children,
+}: ChipProps) {
   return (
     <span
       role="group"
@@ -22,6 +33,9 @@ export function Chip({ label, editing, selected = false, onRemove, children }: C
       className={styles.root}
       data-editing={editing || undefined}
       data-selected={selected || undefined}
+      data-leaving={leaving || undefined}
+      aria-hidden={leaving || undefined}
+      onAnimationEnd={leaving ? onLeft : undefined}
     >
       {children}
       <button

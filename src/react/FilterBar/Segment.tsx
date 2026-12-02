@@ -9,6 +9,8 @@ export const OPERATOR_LABELS: Record<FilterOperator, string> = {
   '<': 'less than',
   '~': 'contains',
   '!': 'not equal',
+  $SET: 'has a value',
+  $NONE: 'is empty',
 };
 
 export interface SegmentProps {

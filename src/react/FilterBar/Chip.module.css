@@ -22,6 +22,26 @@
     border-color: var(--_accent);
   }
 
+  /* Knocked out by `$NONE`: drops and fades (transform + opacity only, so it stays on the GPU). */
+  .root[data-leaving] {
+    pointer-events: none;
+    animation: fall 0.35s ease-in forwards;
+  }
+
+  @keyframes fall {
+    to {
+      opacity: 0;
+      transform: translateY(1.2em) rotate(6deg);
+    }
+  }
+
+  /* Still ends (so the chip is dropped), just without the motion. */
+  @media (prefers-reduced-motion: reduce) {
+    .root[data-leaving] {
+      animation-duration: 1ms;
+    }
+  }
+
   .remove {
     margin-inline-start: 0.2em;
     padding: 0 0.25em;

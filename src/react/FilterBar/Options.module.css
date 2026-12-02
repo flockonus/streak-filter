@@ -5,10 +5,10 @@
     background: none;
   }
 
-  /* Fixed slot so the labels line up. */
+  /* Fixed slot so the labels line up (wide enough for `$NONE`). */
   .symbol {
     display: inline-block;
-    width: 1.5em;
+    min-width: 3.6em;
     font-weight: 600;
     color: var(--_accent);
   }

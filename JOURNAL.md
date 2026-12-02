@@ -302,3 +302,72 @@ can't point at the wrong chip after a change. × still removes in one click: it'
 
 **Clicking the column input opens the column list** (every column when empty). Keyboard focus
 (Tab) doesn't, so tabbing through a page doesn't pop a list open. ↓ opens it from there.
+
+## 2026-12-02 — `$SET` and `$NONE` (same branch)
+
+Two operators at the bottom of the list, for every column type. They test the cell itself, so they
+take no value (`Filter.value` is `''`):
+
+| Operator                | Meaning     | Per column                 | Combines as              |
+| ----------------------- | ----------- | -------------------------- | ------------------------ |
+| `$SET`                  | has a value | at most one                | AND                      |
+| `$NONE` (alias `$NULL`) | is empty    | at most one, and exclusive | the column's only filter |
+
+**For the engine:** `$SET` adds "cell is non-empty" to the column's conditions (AND, alongside
+the `:` / `~` OR group and the `>` / `<` range). `$NONE` makes the column's single condition
+"cell is empty", and the bar guarantees nothing else is on that column. Open: what counts as
+empty. `null` and a missing key, surely. What about `''` and whitespace-only text? I'd say yes.
+The table already renders all of these as empty.
+
+**`$NONE` is exclusive, both ways.** Committing `$NONE` knocks out every other chip on its column.
+Committing anything on a column that has `$NONE` knocks the `$NONE` out, so the newest intent
+wins. The rule is core's `conflicts(a, b)` (just "either is `$NONE`"). `defaultFilters` keep the
+first of two conflicting filters, like the other once-per-column rules.
+
+**Knocked-out chips fall away.** They're marked `leaving` in state rather than deleted at once.
+From that moment they count nowhere (not applied, not offered against, not reachable with ← or
+Backspace, not clickable, `aria-hidden`), so the logic is final immediately. They stay only for a
+350 ms CSS animation: `translateY` + `rotate` + `opacity`, compositor-only (no layout). On
+`animationend` the chip is dropped (`dropChip`). Under `prefers-reduced-motion` the animation
+lasts 1 ms rather than `none`, so `animationend` still fires and the chip is still removed.
+
+**Typing them: `$` starts a word operator.** In the operator step, `$` switches the input to a
+small name search over the available word operators (`$` lists both, `$n` / `$nul` → `$NONE`,
+case-insensitive, aliases via core's `operatorsNamed`). Enter / Tab / Space takes the highlighted
+one, and Backspace edits the word (deleting the `$` returns to the plain list). In the column
+step, `$` settles the column and starts the word right away (`status$n` Enter). With ↑ from the
+top, the list wraps to them.
+
+Picking a valueless operator creates the chip immediately (no value step). Its chip has two parts,
+column and operator. → from its operator leaves the chip, the way → at the end of a value does.
+Spoken labels: "Status has a value", "Status is empty".
+
+## 2026-12-02 — One conflict rule: the newest chip knocks out (same branch)
+
+Revised on review. This replaces "`>` and `<` are offered only while the column doesn't already
+have one" (above). Nothing is blocked any more. Every operator the column's type takes is always
+offered. When a chip is done (committed, or an edit closed), it knocks out the older chips it
+conflicts with on its column, and they fall away with the `$NONE` animation. Why: if the user
+types `Budget >` again, they've likely forgotten the old one, and the old one is the stale one.
+
+The single rule is core's `conflicts(a, b)`, applied to two chips on the same column:
+
+- the same once-per-column operator twice (`>` `>`, `<` `<`, `$SET` `$SET`, `$NONE` `$NONE`)
+- `$NONE` against anything
+
+`>` with `<` don't conflict (that's a range), and `:` / `~` / `!` repeat freely. Nothing changes
+until the chip is done: while you type the new `>`, the old one still applies. While editing a
+chip, it is never compared with itself.
+
+Simplifications that fell out:
+
+- Core: `availableOperators` is gone. What the list offers is just `operatorsFor(type)`, narrowed
+  by a typed `$word`.
+- Bar state: no "available" check against other chips (`othersOn` / `operatorsAvailable`
+  removed). `allows(column, operator)` is type-only, and `knockOut` (via `clash`) is the one place
+  conflicts are resolved.
+- `defaultFilters` resolve the same way as typed filters: the later of two conflicting filters
+  wins. This reverses "first wins" above.
+
+Engine impact: none. A column still never holds two `>`, two `<`, two `$SET`, or `$NONE` plus
+anything else, so the combination rules stand.

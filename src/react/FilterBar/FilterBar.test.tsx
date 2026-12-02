@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { Column, Filter } from '../../core/index.js';
@@ -152,6 +152,8 @@ describe('FilterBar — operators', () => {
       '<less than',
       '~contains',
       '!not equal',
+      '$SEThas a value',
+      '$NONEis empty',
     ]);
     expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
   });
@@ -159,7 +161,13 @@ describe('FilterBar — operators', () => {
   it('offers no > or < for a text column, and ignores them when typed', async () => {
     const { user, input, tail } = setup();
     await user.type(input, 'stat{Enter}');
-    expect(operatorOptions()).toEqual([':equals', '~contains', '!not equal']);
+    expect(operatorOptions()).toEqual([
+      ':equals',
+      '~contains',
+      '!not equal',
+      '$SEThas a value',
+      '$NONEis empty',
+    ]);
 
     await user.keyboard('>');
     expect(tail()).toHaveAccessibleName('Operator');
@@ -193,7 +201,13 @@ describe('FilterBar — operators', () => {
     const { user, input, tail } = setup();
     await user.type(input, 'stat>');
     expect(tail()).toHaveAccessibleName('Operator');
-    expect(operatorOptions()).toEqual([':equals', '~contains', '!not equal']);
+    expect(operatorOptions()).toEqual([
+      ':equals',
+      '~contains',
+      '!not equal',
+      '$SEThas a value',
+      '$NONEis empty',
+    ]);
   });
 
   it("opens on a chip's current operator when it is clicked", async () => {
@@ -409,25 +423,123 @@ describe('FilterBar — several filters on one column', () => {
     ]);
   });
 
-  it('offers > and < only once per column', async () => {
-    const { user, input } = setup([bigBudget]);
+  it('a new > knocks out the old one on that column when committed', async () => {
+    const { user, input, applied } = setup([bigBudget, inProgress]);
     await user.type(input, 'bud{Enter}');
-    expect(operatorOptions()).toEqual([':equals', '<less than', '~contains', '!not equal']);
+    expect(operatorOptions()).toContain('>more than'); // never blocked
 
-    await user.keyboard('<5000{Enter}');
-    await user.type(input, 'bud{Enter}');
-    expect(operatorOptions()).toEqual([':equals', '~contains', '!not equal']);
+    await user.keyboard('>5000');
+    expect(applied()).toBeUndefined(); // nothing changes until the chip is done
+    await user.keyboard('{Enter}');
+    expect(applied()).toEqual([inProgress, { ...bigBudget, value: '5000' }]);
+    // Falling away, and aria-hidden meanwhile (so it has no accessible name to query by).
+    const old = screen
+      .getAllByRole('group', { hidden: true })
+      .find((g) => g.getAttribute('aria-label') === 'Budget more than 1000');
+    expect(old).toHaveAttribute('data-leaving');
   });
 
-  it('lands on the operator list when a taken > is typed after the column', async () => {
+  it('keeps one > and one < side by side (a range)', async () => {
+    const { user, input, applied } = setup([bigBudget]);
+    await user.type(input, 'bud<5000{Enter}');
+    expect(applied()).toEqual([bigBudget, { ...bigBudget, operator: '<', value: '5000' }]);
+  });
+
+  it('settles a > typed after the column even when the column has one', async () => {
     const { user, input, tail } = setup([bigBudget]);
     await user.type(input, 'bud>');
-    expect(tail()).toHaveAccessibleName('Operator');
-    expect(operatorOptions()).not.toContain('>more than');
+    expect(tail()).toHaveAccessibleName('Budget value');
   });
 
-  it('drops a repeated > from the default filters', () => {
+  it('resolves conflicting default filters like typed ones: the later wins', () => {
     setup([bigBudget, { ...bigBudget, value: '5' }]);
-    expect(screen.getAllByRole('group')).toHaveLength(1);
+    expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual([
+      'Budget more than 5',
+    ]);
+  });
+
+  it('knocks out the old chip when an edit makes it a duplicate >', async () => {
+    const lessThan: Filter = { ...bigBudget, operator: '<', value: '9000' };
+    const { user, applied } = setup([bigBudget, lessThan]);
+    await user.click(screen.getByRole('button', { name: '<' }));
+    await user.keyboard('>');
+    await user.keyboard('{Enter}');
+    expect(applied()).toEqual([{ ...lessThan, operator: '>' }]);
+  });
+});
+
+describe('FilterBar — $SET and $NONE', () => {
+  const setStatus: Filter = { columnId: 'status', operator: '$SET', value: '' };
+  const noStatus: Filter = { columnId: 'status', operator: '$NONE', value: '' };
+
+  it('creates a chip right away, with no value part', async () => {
+    const { user, input, applied, tail } = setup();
+    await user.type(input, 'stat{Enter}{ArrowUp}{ArrowUp}{Enter}'); // ↑ wraps to the bottom
+    expect(applied()).toEqual([setStatus]);
+
+    const created = chip('Status has a value');
+    expect(
+      within(created)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Status', '$SET', '×']);
+    expect(tail()).toHaveAccessibleName('Column');
+    expect(tail()).toHaveFocus();
+  });
+
+  it('is typed as a $word, aliases included', async () => {
+    const { user, input, applied } = setup();
+    await user.type(input, 'stat$n');
+    expect(operatorOptions()).toEqual(['$NONEis empty']);
+
+    await user.keyboard('{Enter}');
+    expect(applied()).toEqual([noStatus]);
+  });
+
+  it('accepts $NULL for $NONE, with Space', async () => {
+    const { user, input, applied } = setup();
+    await user.type(input, 'stat{Enter}$null ');
+    expect(applied()).toEqual([noStatus]);
+  });
+
+  it('goes back to the plain operators when the $ is deleted', async () => {
+    const { user, input, tail } = setup();
+    await user.type(input, 'stat{Enter}$');
+    expect(operatorOptions()).toEqual(['$SEThas a value', '$NONEis empty']);
+
+    await user.keyboard('{Backspace}');
+    expect(tail()).toHaveValue(':');
+    expect(operatorOptions()).toHaveLength(5);
+  });
+
+  it('$NONE knocks out every other filter on its column; they fall away', async () => {
+    const notDone: Filter = { columnId: 'status', operator: '!', value: 'Done' };
+    const { user, input, applied } = setup([inProgress, bigBudget, notDone, setStatus]);
+    await user.type(input, 'stat$none{Enter}');
+    expect(applied()).toEqual([bigBudget, noStatus]);
+
+    const falling = screen
+      .getAllByRole('group', { hidden: true })
+      .filter((group) => group.hasAttribute('data-leaving'));
+    expect(falling).toHaveLength(3);
+    for (const group of falling) fireEvent.animationEnd(group);
+    expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual([
+      'Budget more than 1000',
+      'Status is empty',
+    ]);
+  });
+
+  it('a later filter on a $NONE column knocks the $NONE out', async () => {
+    const { user, input, applied } = setup([noStatus]);
+    await user.type(input, 'stat:Done{Enter}');
+    expect(applied()).toEqual([{ ...inProgress, value: 'Done' }]);
+  });
+
+  it('a second $SET replaces the first', async () => {
+    const { user, input, onChange } = setup([setStatus]);
+    await user.type(input, 'stat$s{Enter}');
+    expect(onChange).not.toHaveBeenCalled(); // same filters as before
+    const groups = screen.getAllByRole('group', { hidden: true });
+    expect(groups.map((g) => g.hasAttribute('data-leaving'))).toEqual([true, false]);
   });
 });

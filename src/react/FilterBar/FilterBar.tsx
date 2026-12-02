@@ -14,6 +14,7 @@ import {
 import {
   createColumnSearch,
   isFilterOperator,
+  takesValue,
   type Column,
   type Filter,
   type FilterOperator,
@@ -27,10 +28,11 @@ import {
   chipBeforeDraft,
   closeEdit,
   commit,
+  dropChip,
   editChip,
   goToPart,
   initialState,
-  operatorsAvailable,
+  operatorOptions,
   removeChip,
   updateDraft,
   type BarState,
@@ -55,7 +57,6 @@ export interface FilterBarProps {
 
 type Target = 'tail' | 'edit';
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
-const NO_OPERATORS: readonly FilterOperator[] = [];
 type Caret = number | 'end';
 
 /**
@@ -80,10 +81,7 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     () => (draft.part === 'column' ? search(draft.query) : []),
     [draft.part, draft.query, search],
   );
-  const operators =
-    draft.part === 'operator' && draft.column
-      ? operatorsAvailable(state, draft.column)
-      : NO_OPERATORS;
+  const operators = operatorOptions(state);
   const optionCount = draft.part === 'column' ? matches.length : operators.length;
   const activeIndex = Math.min(active, optionCount - 1);
   const listVisible = open && optionCount > 0;
@@ -178,9 +176,10 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
   function stepRight() {
     if (draft.part === 'column') {
       if (draft.column) apply(goToPart(state, 'operator'), 0);
-    } else if (draft.part === 'operator') {
+    } else if (draft.part === 'operator' && takesValue(draft.operator)) {
       apply(goToPart(state, 'value'), 0);
     } else if (state.edit) {
+      // End of the chip (after its value, or its operator for `$SET` / `$NONE`): into the next.
       const closed = closeEdit(state);
       const next = state.edit.index + 1;
       apply(next < closed.chips.length ? editChip(closed, next, 'column') : closed, 0);
@@ -216,7 +215,8 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     if (event.key === 'Enter' || event.key === 'Tab') {
       event.preventDefault();
       acceptHighlightedOperator();
-    } else if (event.key === 'Backspace') {
+    } else if (event.key === 'Backspace' && !draft.operatorQuery) {
+      // (While a `$word` is being typed, Backspace edits it.)
       event.preventDefault();
       apply(goToPart(state, 'column'));
     }
@@ -239,22 +239,27 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
    * operator the column allows, that's settled too and the value is next; otherwise the
    * operator list is.
    */
-  function acceptHighlightedColumn(operator?: FilterOperator): boolean {
+  function acceptHighlightedColumn(operator?: FilterOperator, operatorQuery = ''): boolean {
     // An untouched column part keeps its column; otherwise take the highlighted match.
     const untouched = !listVisible && draft.column?.title === draft.query;
     const column = untouched ? draft.column : matches[activeIndex]?.column;
     if (!column || !(listVisible || draft.query)) return false;
-    apply(acceptColumn(state, column, operator));
+    apply(updateDraft(acceptColumn(state, column, operator), { operatorQuery }));
     return true;
   }
 
+  /** On to the value; `$SET` / `$NONE` have none, so their chip is done right away. */
   function acceptOperator(operator: FilterOperator) {
-    apply(goToPart(updateDraft(state, { operator }), 'value'), 0);
+    const next = updateDraft(state, { operator, operatorQuery: '' });
+    if (takesValue(operator)) apply(goToPart(next, 'value'), 0);
+    else apply(commit(updateDraft(next, { value: '' })));
   }
 
   function acceptHighlightedOperator() {
     const highlighted = listVisible ? operators[activeIndex] : undefined;
-    acceptOperator(highlighted ?? draft.operator);
+    // A half-typed `$word` with nothing highlighted isn't an operator yet.
+    const operator = highlighted ?? (draft.operatorQuery ? undefined : draft.operator);
+    if (operator) acceptOperator(operator);
   }
 
   /**
@@ -269,16 +274,35 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     setArmedKey(null);
 
     if (draft.part === 'column') {
-      // An operator typed after a column name settles both (`budget>`); it never becomes part
-      // of the query. Space is plain text here: titles have spaces ("Start date").
+      // An operator typed after a column name settles both (`budget>`); `$` settles the column
+      // and starts a word operator (`status$n`). Neither becomes part of the query. Space is
+      // plain text here: titles have spaces ("Start date").
       if (typed && isFilterOperator(typed)) {
         acceptHighlightedColumn(typed);
+        return;
+      }
+      if (typed === '$') {
+        acceptHighlightedColumn(undefined, '$');
         return;
       }
       setState(updateDraft(state, { query: text }));
       setOpen(true);
       setActive(0);
     } else if (draft.part === 'operator') {
+      if (draft.operatorQuery || typed === '$') {
+        // A word operator being typed: `$`, `$n`, `$null`… narrows the list; Space takes it.
+        if (typed === ' ') {
+          acceptHighlightedOperator();
+          return;
+        }
+        const operatorQuery = draft.operatorQuery ? text : '$';
+        setState(
+          updateDraft(state, { operatorQuery: operatorQuery.startsWith('$') ? operatorQuery : '' }),
+        );
+        setOpen(true);
+        setActive(0);
+        return;
+      }
       // Only operators this column allows can be typed here; Space takes the highlighted one.
       if (typed && isFilterOperator(typed) && operators.includes(typed)) {
         acceptOperator(typed);
@@ -292,6 +316,11 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     } else {
       setState(updateDraft(state, { value: text }));
     }
+  }
+
+  /** A chip knocked out by `$NONE` has finished falling away. */
+  function onChipLeft(key: number) {
+    setState((current) => dropChip(current, key));
   }
 
   function onInputBlur(event: FocusEvent<HTMLInputElement>) {
@@ -373,6 +402,10 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
             label={describe(edited ?? chip)}
             editing={edited !== null}
             selected={chip.key === armedKey}
+            leaving={chip.leaving ?? false}
+            onLeft={() => {
+              onChipLeft(chip.key);
+            }}
             onRemove={() => {
               apply(removeChip(state, index));
             }}
@@ -450,15 +483,13 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
 
 /** Where the operator list starts: on the active draft's operator (0 outside that part). */
 function operatorIndex(state: BarState): number {
-  const draft = activeDraft(state);
-  if (draft.part !== 'operator' || !draft.column) return 0;
-  return Math.max(0, operatorsAvailable(state, draft.column).indexOf(draft.operator));
+  return Math.max(0, operatorOptions(state).indexOf(activeDraft(state).operator));
 }
 
 /** What the input shows for the draft's active part. */
 function currentText(draft: Draft): string {
   if (draft.part === 'column') return draft.query;
-  return draft.part === 'operator' ? draft.operator : draft.value;
+  return draft.part === 'operator' ? draft.operatorQuery || draft.operator : draft.value;
 }
 
 /** The single character typed (or pasted) into `before` to give `after`, if that's what happened. */

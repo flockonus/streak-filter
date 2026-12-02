@@ -6,7 +6,7 @@
     top: calc(100% + 4px);
     left: 0;
     z-index: 1;
-    min-width: 16em;
+    min-width: 10em;
     max-height: 18em;
     padding: 4px;
     overflow-y: auto;
@@ -25,11 +25,5 @@
 
   .option[aria-selected='true'] {
     background: color-mix(in srgb, var(--_accent) 12%, transparent);
-  }
-
-  .mark {
-    font-weight: 600;
-    color: var(--_accent);
-    background: none;
   }
 }

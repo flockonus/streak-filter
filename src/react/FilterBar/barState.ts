@@ -1,4 +1,4 @@
-import type { Column, Filter, FilterOperator } from '../../core/index.js';
+import { operatorsFor, type Column, type Filter, type FilterOperator } from '../../core/index.js';
 
 /**
  * FilterBar state and its transitions — pure functions, no React.
@@ -45,12 +45,18 @@ export const emptyDraft: Draft = {
   part: 'column',
 };
 
+function allows(column: Column, operator: FilterOperator): boolean {
+  return operatorsFor(column.type).includes(operator);
+}
+
+/** Filters on unknown columns, or with an operator their column can't take, are dropped. */
 export function initialState(columns: readonly Column[], filters: readonly Filter[]): BarState {
   const byId = new Map(columns.map((column) => [column.id, column]));
   const chips: Chip[] = [];
   for (const { columnId, operator, value } of filters) {
     const column = byId.get(columnId);
-    if (column) chips.push({ key: chips.length, column, operator, value });
+    if (column && allows(column, operator))
+      chips.push({ key: chips.length, column, operator, value });
   }
   return { chips, tail: emptyDraft, edit: null, nextKey: chips.length };
 }
@@ -72,19 +78,27 @@ export function goToPart(state: BarState, part: Part): BarState {
   return updateDraft(state, { part, query: draft.column?.title ?? draft.query });
 }
 
+/**
+ * Settles the column. With an operator the column allows (typed right after it, e.g.
+ * `budget>`), that's settled too and the input moves on to the value. Otherwise the input moves
+ * to the operator, keeping the current one if the column allows it, else falling back to `:`.
+ */
 export function acceptColumn(state: BarState, column: Column, operator?: FilterOperator): BarState {
-  const draft = activeDraft(state);
+  if (operator && allows(column, operator)) {
+    return updateDraft(state, { column, query: column.title, operator, part: 'value' });
+  }
+  const current = activeDraft(state).operator;
   return updateDraft(state, {
     column,
     query: column.title,
-    operator: operator ?? draft.operator,
-    part: 'value',
+    operator: allows(column, current) ? current : ':',
+    part: 'operator',
   });
 }
 
 function toChip(draft: Draft, key: number): Chip | null {
   const value = draft.value.trim();
-  if (!draft.column || !value) return null;
+  if (!draft.column || !value || !allows(draft.column, draft.operator)) return null;
   return { key, column: draft.column, operator: draft.operator, value };
 }
 

@@ -72,14 +72,25 @@ describe('FilterBar — column autocomplete', () => {
 
     await user.keyboard('{Enter}');
     expect(screen.getByRole('search')).toHaveTextContent('Start date:');
-    expect(screen.getByRole('combobox', { name: 'Start date value' })).toHaveFocus();
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Operator' })).toHaveFocus();
+    expect(screen.queryByRole('listbox', { name: 'Columns' })).not.toBeInTheDocument();
   });
 
-  it.each(['{Enter}', '{Tab}', ':'])('accepts the top match with %s', async (key) => {
+  it.each(['{Enter}', '{Tab}'])(
+    'accepts the top match with %s, then asks for the operator',
+    async (key) => {
+      const { user, input } = setup();
+      await user.type(input, `bud${key}`);
+      expect(screen.getByRole('combobox', { name: 'Operator' })).toHaveFocus();
+      expect(screen.getByRole('listbox', { name: 'Operators' })).toBeInTheDocument();
+    },
+  );
+
+  it.each([':', '>', '<', '~', '!'])('settles column and operator with %s', async (operator) => {
     const { user, input } = setup();
-    await user.type(input, `bud${key}`);
+    await user.type(input, `bud${operator}`);
     expect(screen.getByRole('combobox', { name: 'Budget value' })).toHaveFocus();
+    expect(screen.getByRole('search')).toHaveTextContent(`Budget${operator}`);
   });
 
   it('types Space into the query, for multi-word titles', async () => {
@@ -99,7 +110,7 @@ describe('FilterBar — column autocomplete', () => {
     const { user, input } = setup();
     await user.type(input, 'st');
     await user.click(getOption('Start date'));
-    expect(screen.getByRole('combobox', { name: 'Start date value' })).toHaveFocus();
+    expect(screen.getByRole('combobox', { name: 'Operator' })).toHaveFocus();
   });
 
   it('browses every column with ArrowDown on an empty input', async () => {
@@ -120,12 +131,100 @@ describe('FilterBar — column autocomplete', () => {
   });
 });
 
+describe('FilterBar — operators', () => {
+  const operatorOptions = () =>
+    within(screen.getByRole('listbox', { name: 'Operators' }))
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+
+  it('lists every operator for a number column, with : selected', async () => {
+    const { user, input } = setup();
+    await user.type(input, 'bud{Enter}');
+    expect(operatorOptions()).toEqual([
+      ':equals',
+      '>more than',
+      '<less than',
+      '~contains',
+      '!not equal',
+    ]);
+    expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('offers no > or < for a text column, and ignores them when typed', async () => {
+    const { user, input, tail } = setup();
+    await user.type(input, 'stat{Enter}');
+    expect(operatorOptions()).toEqual([':equals', '~contains', '!not equal']);
+
+    await user.keyboard('>');
+    expect(tail()).toHaveAccessibleName('Operator');
+    expect(tail()).toHaveValue(':');
+  });
+
+  it('picks the highlighted operator with Enter or Tab', async () => {
+    const { user, input, applied } = setup();
+    await user.type(input, 'bud{Enter}{ArrowDown}{Tab}1000{Enter}');
+    expect(applied()).toEqual([bigBudget]);
+  });
+
+  it('picks an operator by typing it', async () => {
+    const { user, input, applied } = setup();
+    await user.type(input, 'bud{Enter}>1000{Enter}');
+    expect(chip('Budget more than 1000')).toBeInTheDocument();
+    expect(applied()).toEqual([bigBudget]);
+  });
+
+  it('picks an operator on click', async () => {
+    const { user, input, tail } = setup();
+    await user.type(input, 'stat{Enter}');
+    const notEqual = screen.getAllByRole('option').find((o) => o.textContent === '!not equal');
+    if (!notEqual) throw new Error('No "not equal" option');
+    await user.click(notEqual);
+    expect(tail()).toHaveAccessibleName('Status value');
+    expect(screen.getByRole('search')).toHaveTextContent('Status!');
+  });
+
+  it('goes to the operator list when an operator typed after a column does not apply to it', async () => {
+    const { user, input, tail } = setup();
+    await user.type(input, 'stat>');
+    expect(tail()).toHaveAccessibleName('Operator');
+    expect(operatorOptions()).toEqual([':equals', '~contains', '!not equal']);
+  });
+
+  it("opens on a chip's current operator when it is clicked", async () => {
+    const { user, applied } = setup([bigBudget]);
+    await user.click(screen.getByRole('button', { name: '>' }));
+    expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');
+
+    await user.keyboard('{ArrowDown}{Enter}{Enter}');
+    expect(applied()).toEqual([{ ...bigBudget, operator: '<' }]);
+  });
+});
+
 describe('FilterBar — chips', () => {
+  it('drops default filters whose operator the column cannot take', () => {
+    setup([{ columnId: 'status', operator: '>', value: 'x' }, bigBudget]);
+    expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual([
+      'Budget more than 1000',
+    ]);
+  });
+
+  it('falls back to : when the column changes to one that cannot take the operator', async () => {
+    const { user, applied } = setup([bigBudget]);
+    await user.click(screen.getByRole('button', { name: 'Budget' }));
+    const input = within(chip('Budget more than 1000')).getByRole('combobox', { name: 'Column' });
+    await user.clear(input);
+    await user.type(input, 'stat{Enter}');
+    expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
+
+    await user.keyboard('{Enter}{Enter}');
+    expect(applied()).toEqual([{ columnId: 'status', operator: ':', value: '1000' }]);
+  });
+
   it('turns column, operator and value into a chip on Enter, and applies it', async () => {
     const { user, input, applied, tail } = setup();
     await user.type(input, 'bud:5{Enter}');
 
-    expect(chip('Budget is 5')).toBeInTheDocument();
+    expect(chip('Budget equals 5')).toBeInTheDocument();
     expect(applied()).toEqual([{ columnId: 'budget', operator: ':', value: '5' }]);
     expect(tail()).toHaveAccessibleName('Column');
     expect(tail()).toHaveValue('');
@@ -138,11 +237,10 @@ describe('FilterBar — chips', () => {
     expect(applied()).toEqual([inProgress]);
   });
 
-  it('takes an operator typed at the start of the value', async () => {
+  it('takes a value starting with an operator character as plain text', async () => {
     const { user, input, applied } = setup();
-    await user.type(input, 'bud:>1000{Enter}');
-    expect(chip('Budget more than 1000')).toBeInTheDocument();
-    expect(applied()).toEqual([bigBudget]);
+    await user.type(input, 'stat:!urgent{Enter}');
+    expect(applied()).toEqual([{ ...inProgress, value: '!urgent' }]);
   });
 
   it('reads accept and operator characters from text, not only keydown (paste, virtual keyboards)', async () => {
@@ -181,10 +279,10 @@ describe('FilterBar — chips', () => {
   it('edits a chip in place when a part is clicked; unapplied until committed', async () => {
     const { user, applied } = setup([inProgress, bigBudget]);
     await user.click(
-      within(chip('Status is In progress')).getByRole('button', { name: 'In progress' }),
+      within(chip('Status equals In progress')).getByRole('button', { name: 'In progress' }),
     );
 
-    const editing = chip('Status is In progress');
+    const editing = chip('Status equals In progress');
     expect(editing).toHaveAttribute('data-editing');
     expect(applied()).toEqual([bigBudget]);
 
@@ -193,17 +291,19 @@ describe('FilterBar — chips', () => {
     await user.clear(input);
     await user.type(input, 'Planning{Enter}');
 
-    expect(chip('Status is Planning')).not.toHaveAttribute('data-editing');
+    expect(chip('Status equals Planning')).not.toHaveAttribute('data-editing');
     expect(applied()).toEqual([{ ...inProgress, value: 'Planning' }, bigBudget]);
   });
 
   it('keeps operator and value when the column is changed', async () => {
     const { user, applied } = setup([inProgress]);
     await user.click(screen.getByRole('button', { name: 'Status' }));
-    const input = within(chip('Status is In progress')).getByRole('combobox', { name: 'Column' });
+    const input = within(chip('Status equals In progress')).getByRole('combobox', {
+      name: 'Column',
+    });
 
     await user.clear(input);
-    await user.type(input, 'sta{ArrowDown}{Enter}{Enter}');
+    await user.type(input, 'sta{ArrowDown}{Enter}{Enter}{Enter}'); // column, operator, value
     expect(applied()).toEqual([{ ...inProgress, columnId: 'start' }]);
   });
 
@@ -212,7 +312,7 @@ describe('FilterBar — chips', () => {
     await user.click(screen.getByRole('button', { name: 'In progress' }));
     await user.keyboard('zzz{Escape}');
 
-    expect(chip('Status is In progress')).not.toHaveAttribute('data-editing');
+    expect(chip('Status equals In progress')).not.toHaveAttribute('data-editing');
     expect(applied()).toEqual([inProgress]);
   });
 
@@ -229,8 +329,12 @@ describe('FilterBar — chips', () => {
 
   it('removes a chip with its × button', async () => {
     const { user, applied } = setup([inProgress, bigBudget]);
-    await user.click(screen.getByRole('button', { name: 'Remove filter Status is In progress' }));
-    expect(screen.queryByRole('group', { name: 'Status is In progress' })).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'Remove filter Status equals In progress' }),
+    );
+    expect(
+      screen.queryByRole('group', { name: 'Status equals In progress' }),
+    ).not.toBeInTheDocument();
     expect(applied()).toEqual([bigBudget]);
   });
 
@@ -246,7 +350,7 @@ describe('FilterBar — chips', () => {
     await user.click(input);
     await user.keyboard('{ArrowLeft}');
 
-    const edit = within(chip('Status is In progress')).getByRole('combobox');
+    const edit = within(chip('Status equals In progress')).getByRole('combobox');
     expect(edit).toHaveFocus();
     expect(edit).toHaveValue('In progress');
     expect(applied()).toEqual([]);

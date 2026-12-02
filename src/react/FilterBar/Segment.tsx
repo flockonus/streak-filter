@@ -4,11 +4,11 @@ import type { Part } from './barState.js';
 import styles from './Segment.module.css';
 
 export const OPERATOR_LABELS: Record<FilterOperator, string> = {
-  ':': 'is',
+  ':': 'equals',
   '>': 'more than',
   '<': 'less than',
-  '~': 'includes',
-  '!': 'is not',
+  '~': 'contains',
+  '!': 'not equal',
 };
 
 export interface SegmentProps {

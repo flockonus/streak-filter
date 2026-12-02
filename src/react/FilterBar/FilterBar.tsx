@@ -14,8 +14,10 @@ import {
 import {
   createColumnSearch,
   isFilterOperator,
+  operatorsFor,
   type Column,
   type Filter,
+  type FilterOperator,
 } from '../../core/index.js';
 import { cx } from '../cx.js';
 import {
@@ -36,7 +38,8 @@ import {
 } from './barState.js';
 import { Chip } from './Chip.js';
 import { ChipParts, describe } from './ChipParts.js';
-import { ColumnSuggestions, optionId } from './ColumnSuggestions.js';
+import { Listbox, optionId } from './Listbox.js';
+import { ColumnOption, OperatorOption } from './Options.js';
 import styles from './FilterBar.module.css';
 
 export interface FilterBarProps {
@@ -51,6 +54,7 @@ export interface FilterBarProps {
 }
 
 type Target = 'tail' | 'edit';
+const NO_OPERATORS: readonly FilterOperator[] = [];
 type Caret = number | 'end';
 
 /**
@@ -68,12 +72,16 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
   const draft = activeDraft(state);
   const target: Target = state.edit ? 'edit' : 'tail';
 
+  // The popup offers columns in the column part, operators in the operator part.
   const matches = useMemo(
     () => (draft.part === 'column' ? search(draft.query) : []),
     [draft.part, draft.query, search],
   );
-  const activeIndex = Math.min(active, matches.length - 1);
-  const listVisible = open && matches.length > 0;
+  const operators =
+    draft.part === 'operator' && draft.column ? operatorsFor(draft.column.type) : NO_OPERATORS;
+  const optionCount = draft.part === 'column' ? matches.length : operators.length;
+  const activeIndex = Math.min(active, optionCount - 1);
+  const listVisible = open && optionCount > 0;
 
   // ── Applied filters → host ────────────────────────────────────────────────
   const editIndex = state.edit?.index ?? null;
@@ -105,12 +113,16 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     input.setSelectionRange(at, at);
   });
 
-  /** Moves to `next` and puts the caret in its active draft. */
+  /**
+   * Moves to `next` and puts the caret in its active draft. Landing on an operator always
+   * shows the operator list, with the current operator (`:` by default) highlighted.
+   */
   function apply(next: BarState, at: Caret = 'end') {
     if (next === state) return;
+    const landed = activeDraft(next);
     setState(next);
-    setOpen(false);
-    setActive(0);
+    setOpen(landed.part === 'operator');
+    setActive(operatorIndex(landed));
     pendingCaret.current = { target: next.edit ? 'edit' : 'tail', at };
   }
 
@@ -130,6 +142,9 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     } else if (event.key === 'ArrowRight' && atEnd) {
       event.preventDefault();
       stepRight();
+    } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && draft.part !== 'value') {
+      event.preventDefault();
+      moveHighlight(event.key === 'ArrowDown' ? 1 : -1);
     } else if (draft.part === 'column') {
       onColumnKey(event, atStart);
     } else if (draft.part === 'operator') {
@@ -164,19 +179,20 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     }
   }
 
+  /** ↑ ↓ in the popup; opens it first if closed (an empty column query browses all columns). */
+  function moveHighlight(step: number) {
+    if (!listVisible) {
+      setOpen(true);
+      setActive(operatorIndex(draft));
+    } else {
+      setActive((activeIndex + step + optionCount) % optionCount);
+    }
+  }
+
   function onColumnKey(event: KeyboardEvent<HTMLInputElement>, atStart: boolean) {
-    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
-    if (step) {
-      event.preventDefault();
-      if (!listVisible) {
-        setOpen(true); // with no text, browses every column
-        setActive(0);
-      } else {
-        setActive((activeIndex + step + matches.length) % matches.length);
-      }
-    } else if (event.key === 'Enter' || event.key === 'Tab') {
+    if (event.key === 'Enter' || event.key === 'Tab') {
       // Tab only stays in the bar when there is a column to accept.
-      if (acceptHighlighted(false)) event.preventDefault();
+      if (acceptHighlightedColumn()) event.preventDefault();
     } else if (event.key === 'Backspace' && atStart) {
       // Backspacing into the chip before the draft removes it.
       const previous = chipBeforeDraft(state);
@@ -187,9 +203,9 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
   }
 
   function onOperatorKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' || event.key === 'Tab') {
       event.preventDefault();
-      apply(goToPart(state, 'value'), 0);
+      acceptHighlightedOperator();
     } else if (event.key === 'Backspace') {
       event.preventDefault();
       apply(goToPart(state, 'column'));
@@ -208,14 +224,27 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     }
   }
 
-  /** Accepts the highlighted (or untouched) column. Returns whether there was one. */
-  function acceptHighlighted(equality: boolean): boolean {
+  /**
+   * Accepts the highlighted (or untouched) column; returns whether there was one. Given an
+   * operator the column allows, that's settled too and the value is next; otherwise the
+   * operator list is.
+   */
+  function acceptHighlightedColumn(operator?: FilterOperator): boolean {
     // An untouched column part keeps its column; otherwise take the highlighted match.
     const untouched = !listVisible && draft.column?.title === draft.query;
     const column = untouched ? draft.column : matches[activeIndex]?.column;
     if (!column || !(listVisible || draft.query)) return false;
-    apply(acceptColumn(state, column, equality ? ':' : undefined));
+    apply(acceptColumn(state, column, operator));
     return true;
+  }
+
+  function acceptOperator(operator: FilterOperator) {
+    apply(goToPart(updateDraft(state, { operator }), 'value'), 0);
+  }
+
+  function acceptHighlightedOperator() {
+    const highlighted = listVisible ? operators[activeIndex] : undefined;
+    acceptOperator(highlighted ?? draft.operator);
   }
 
   /**
@@ -229,25 +258,22 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     const typed = composing ? null : insertedChar(currentText(draft), text);
 
     if (draft.part === 'column') {
-      // `:` accepts a column (with equality) and never becomes part of the query. Space is
-      // plain text here: titles have spaces ("Start date").
-      if (typed === ':') {
-        acceptHighlighted(true);
+      // An operator typed after a column name settles both (`budget>`); it never becomes part
+      // of the query. Space is plain text here: titles have spaces ("Start date").
+      if (typed && isFilterOperator(typed)) {
+        acceptHighlightedColumn(typed);
         return;
       }
       setState(updateDraft(state, { query: text }));
       setOpen(true);
       setActive(0);
     } else if (draft.part === 'operator') {
-      // Only operators can be typed here; Space moves on to the value.
-      if (typed && isFilterOperator(typed)) {
-        apply(goToPart(updateDraft(state, { operator: typed }), 'value'), 0);
+      // Only operators this column allows can be typed here; Space takes the highlighted one.
+      if (typed && isFilterOperator(typed) && operators.includes(typed)) {
+        acceptOperator(typed);
       } else if (typed === ' ') {
-        apply(goToPart(state, 'value'), 0);
+        acceptHighlightedOperator();
       }
-    } else if (typed && isFilterOperator(typed) && draft.value === '') {
-      // Shortcut: an operator typed first replaces the current one (`Budget:` → `Budget >`).
-      setState(updateDraft(state, { operator: typed }));
     } else {
       setState(updateDraft(state, { value: text }));
     }
@@ -286,17 +312,33 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     };
   }
 
-  const suggestions = listVisible && (
-    <ColumnSuggestions
-      id={listId}
-      matches={matches}
-      active={activeIndex}
-      onHover={setActive}
-      onPick={(match) => {
-        apply(acceptColumn(state, match.column));
-      }}
-    />
-  );
+  const suggestions =
+    listVisible &&
+    (draft.part === 'column' ? (
+      <Listbox
+        id={listId}
+        label="Columns"
+        items={matches}
+        getKey={(match) => match.column.id}
+        renderItem={(match) => <ColumnOption match={match} />}
+        active={activeIndex}
+        onHover={setActive}
+        onPick={(match) => {
+          apply(acceptColumn(state, match.column));
+        }}
+      />
+    ) : (
+      <Listbox
+        id={listId}
+        label="Operators"
+        items={operators}
+        getKey={(operator) => operator}
+        renderItem={(operator) => <OperatorOption operator={operator} />}
+        active={activeIndex}
+        onHover={setActive}
+        onPick={acceptOperator}
+      />
+    ));
 
   return (
     <div
@@ -376,6 +418,12 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
       </span>
     </div>
   );
+}
+
+/** Where the operator list starts: on the draft's current operator (0 outside that part). */
+function operatorIndex(draft: Draft): number {
+  if (draft.part !== 'operator' || !draft.column) return 0;
+  return Math.max(0, operatorsFor(draft.column.type).indexOf(draft.operator));
 }
 
 /** What the input shows for the draft's active part. */

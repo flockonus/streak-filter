@@ -202,3 +202,39 @@ the value.
 
 The bar holds any number of chips. Each chip is an independent filter; how they combine (all /
 any) is the engine's call, still to come.
+
+## 2026-12-02 — Operator step (same branch)
+
+Once a column is accepted (Enter, Tab or a click), the input moves to the operator and a list of
+operators opens, with `:` highlighted by default. When editing a chip, the chip's own operator is
+highlighted. Pick with ↑ ↓ then Enter / Tab / Space, by clicking, or by typing the symbol.
+
+|     | meaning   | text | number | date |
+| --- | --------- | ---- | ------ | ---- |
+| `:` | equals    | ✓    | ✓      | ✓    |
+| `>` | more than |      | ✓      | ✓    |
+| `<` | less than |      | ✓      | ✓    |
+| `~` | contains  | ✓    | ✓      | ✓    |
+| `!` | not equal | ✓    | ✓      | ✓    |
+
+**Which operators a type allows is a core rule** (`operatorsFor(type)`), because the filter engine
+must enforce the same thing. `>` / `<` don't apply to text. An operator a column can't take is
+never offered, ignored when typed in the operator step, and dropped from `defaultFilters`. When a
+chip's column changes to one that can't take its operator, the operator falls back to `:`.
+
+**Shortcut, generalised from `:`:** typing any operator right after a column query (`budget>`,
+`cit!`) settles both and moves to the value. If the operator doesn't apply to that column
+(`stat>`), the column is still settled and the input lands on the operator list, which shows what
+the column does allow. Consequence: `: > < ~ !` can't be typed into a column query (titles
+containing them are still found by their other letters).
+
+**Removed: the value-part operator shortcut** (an operator typed first into an empty value used to
+replace the current one). The operator now has its own step, and a value may legitimately start
+with `!` or `~`.
+
+**Labels** now use the brief's words: equals, more than, less than, contains, not equal. They
+appear in the list, in operator tooltips and in chip names for screen readers ("Budget more than
+1000").
+
+**One generic `Listbox`** serves both popups (it replaces `ColumnSuggestions`). What each option
+looks like is in `Options.tsx`. Arrow navigation is shared too.

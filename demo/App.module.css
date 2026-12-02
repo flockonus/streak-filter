@@ -1,11 +1,19 @@
+/* 20% of the viewport on every side; the panel takes whatever is left, at any width. */
 .page {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 24px 16px;
-  font-family: system-ui, sans-serif;
+  box-sizing: border-box;
+  height: 100dvh;
+  padding: 20dvh 20vw;
 }
 
-.title {
-  margin: 0 0 16px;
-  font-size: 18px;
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: 1px solid #d1d5db;
+}
+
+/* The table fills the remaining height and scrolls inside it. */
+.table {
+  flex: 1;
+  min-height: 0;
 }

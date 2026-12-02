@@ -1,0 +1,39 @@
+@layer streak-filter {
+  .root {
+    composes: theme from '../../styles/theme.module.css';
+    overflow: auto;
+    background: var(--_bg);
+  }
+
+  .table {
+    min-width: 100%;
+    /* `separate`: with `collapse`, borders on sticky header cells scroll away with the rows. */
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .cell {
+    padding: 0.4em 0.75em;
+    text-align: start;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--_border);
+  }
+
+  .header {
+    position: sticky;
+    top: 0;
+    font-weight: 600;
+    background: var(--_bg-muted);
+  }
+
+  .numeric {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Visual placeholder for missing values; the empty alt text keeps it silent for screen readers. */
+  .cell:empty::after {
+    content: '–' / '';
+    color: var(--_fg-muted);
+  }
+}

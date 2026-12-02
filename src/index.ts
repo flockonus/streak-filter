@@ -6,3 +6,5 @@
  */
 export { FilterBar } from './react/FilterBar/FilterBar.js';
 export type { FilterBarProps } from './react/FilterBar/FilterBar.js';
+export { Table } from './react/Table/Table.js';
+export type { TableProps } from './react/Table/Table.js';

@@ -1,11 +1,14 @@
-import { FilterBar } from 'streak-filter';
+import { FilterBar, Table } from 'streak-filter';
 import styles from './App.module.css';
+import { columns, rows } from './data';
 
 export function App() {
   return (
     <main className={styles.page}>
-      <h1 className={styles.title}>Pipeline: Sales</h1>
-      <FilterBar />
+      <div className={styles.panel}>
+        <FilterBar />
+        <Table columns={columns} rows={rows} className={styles.table} />
+      </div>
     </main>
   );
 }

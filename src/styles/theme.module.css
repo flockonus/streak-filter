@@ -17,6 +17,7 @@
     --_fg: var(--sf-fg, #1f2937);
     --_fg-muted: var(--sf-fg-muted, #6b7280);
     --_bg: var(--sf-bg, #ffffff);
+    --_bg-muted: var(--sf-bg-muted, #f3f4f6);
     --_border: var(--sf-border, #d1d5db);
     --_radius: var(--sf-radius, 6px);
     --_font: var(--sf-font, system-ui, -apple-system, 'Segoe UI', sans-serif);

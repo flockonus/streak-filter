@@ -49,19 +49,20 @@ workspace TypeScript so the CSS Modules plugin loads.
 
 ## 2026-12-02 — Table view (stacked PR 1, branch `pr/01-table-view`)
 
-**Data model in core** (`src/core/types.ts`): `Column` (id, title, semantic `type`) and
+**Data model in core** (`src/core/types.ts`): `Column { id, title, type }` and
 `Row { id, values: Record<columnId, CellValue> }`, where `CellValue = string | number | null`.
-Plain data, so it can go to a Worker as-is. Semantic types (`person`, `email`, `status`, …) rather
-than just primitives, because filter operators and fuzzy search will key off them. `currency` is
-a discriminated variant that requires an ISO code, so you can't declare a price column without
-one.
+Plain data, so it can go to a Worker as-is.
+
+- Column types are only `text | number | date`. Semantic types (person, email, status, currency)
+  were tried and dropped on review: more surface than the PoC needs. Filter operators key off
+  these three; anything richer can be added when a filter actually needs it. Consequence: prices
+  render as plain numbers, with no currency symbol.
 
 - Dates are epoch milliseconds (`number`, `Date`-native via `getTime()` / `new Date(ms)`).
   Revised from ISO strings on review: dates need their own handling (range filters, relative
   dates), and numeric compare/sort is cheapest at 100k+ rows. Calendar dates are stored at UTC
   midnight and formatted in UTC, so western time zones don't show the day before.
-- No enum for status values: they vary per client, so status is a plain string. The column
-  `type: 'status'` stays as the semantic hint.
+- No enum for status values: they vary per client, so status is a plain `text` column.
 - Rows are keyed by column id, not position: hiding or reordering columns needs no remapping.
   Columnar / typed-array storage for 100k+ rows is deferred until the filter engine exists and
   we can measure.

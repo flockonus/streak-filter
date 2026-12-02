@@ -3,17 +3,17 @@ import type { CellValue, Column, Row } from 'streak-filter/core';
 /** Mock pipeline: construction projects. Hand-written; `null` marks deliberate holes. */
 export const columns: Column[] = [
   { id: 'project', title: 'Project name', type: 'text' },
-  { id: 'lead', title: 'Site lead 👷 ', type: 'person' },
-  { id: 'status', title: 'Status', type: 'status' },
+  { id: 'lead', title: 'Site lead 👷 ', type: 'text' },
+  { id: 'status', title: 'Status', type: 'text' },
   { id: 'start', title: 'Start date', type: 'date' },
   { id: 'due', title: 'Target completion', type: 'date' },
   { id: 'inspected', title: 'Last inspection', type: 'date' },
-  { id: 'email', title: 'Contact email', type: 'email' },
+  { id: 'email', title: 'Contact email', type: 'text' },
   { id: 'city', title: 'City', type: 'text' },
   { id: 'country', title: 'Country', type: 'text' },
   { id: 'cranes', title: 'クレーン Cranes', type: 'number' },
-  { id: 'budget', title: '预算 Budget', type: 'currency', currency: 'USD' },
-  { id: 'spent', title: 'Cost to date', type: 'currency', currency: 'USD' },
+  { id: 'budget', title: '预算 Budget', type: 'number' },
+  { id: 'spent', title: 'Cost to date', type: 'number' },
 ];
 
 type Text = string | null;

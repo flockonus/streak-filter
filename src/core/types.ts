@@ -3,23 +3,16 @@
  * posted to a filtering Worker unchanged.
  */
 
-/** Semantic column types. They drive formatting now and filter operators later. */
-export type ColumnType = 'text' | 'person' | 'email' | 'status' | 'number' | 'currency' | 'date';
+/** Column value types. They drive formatting now and filter operators later. */
+export type ColumnType = 'text' | 'number' | 'date';
 
-interface ColumnBase {
+export interface Column {
   /** Stable key into `Row.values`. */
   id: string;
   /** Header label, shown as-is (any script, emoji welcome). */
   title: string;
+  type: ColumnType;
 }
-
-export type Column =
-  | (ColumnBase & { type: Exclude<ColumnType, 'currency'> })
-  | (ColumnBase & {
-      type: 'currency';
-      /** ISO 4217 code, e.g. `'USD'`. */
-      currency: string;
-    });
 
 /**
  * A single cell. `null` (or a missing key) is an empty cell.

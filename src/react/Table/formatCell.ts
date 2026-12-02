@@ -10,30 +10,21 @@ export type CellFormatter = (value: CellValue | undefined) => string | null;
 export function createCellFormatter(column: Column, locale?: string): CellFormatter {
   switch (column.type) {
     case 'number':
-      return formatNumber(new Intl.NumberFormat(locale));
-    case 'currency':
-      return formatNumber(
-        new Intl.NumberFormat(locale, { style: 'currency', currency: column.currency }),
-      );
-    case 'date': {
+      return formatNumeric(new Intl.NumberFormat(locale));
+    case 'date':
       // Dates are stored at UTC midnight; format in UTC too, or western time zones show the day before.
-      const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
-      return (value) => {
-        if (value == null) return null;
-        return typeof value === 'number' ? dates.format(value) : value;
-      };
-    }
+      return formatNumeric(
+        new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }),
+      );
     case 'text':
-    case 'person':
-    case 'email':
-    case 'status':
       return (value) => (value == null ? null : String(value));
   }
 }
 
-function formatNumber(numbers: Intl.NumberFormat): CellFormatter {
+/** Formats numbers; a stray string in a numeric column is shown as-is. */
+function formatNumeric(formatter: { format(value: number): string }): CellFormatter {
   return (value) => {
     if (value == null) return null;
-    return typeof value === 'number' ? numbers.format(value) : value;
+    return typeof value === 'number' ? formatter.format(value) : value;
   };
 }

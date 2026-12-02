@@ -23,7 +23,7 @@ export function Table({ columns, rows, locale, className }: TableProps) {
       columns.map((column) => ({
         column,
         format: createCellFormatter(column, locale),
-        className: cx(styles.cell, isNumeric(column) && styles.numeric),
+        className: cx(styles.cell, column.type === 'number' && styles.numeric),
       })),
     [columns, locale],
   );
@@ -54,8 +54,4 @@ export function Table({ columns, rows, locale, className }: TableProps) {
       </table>
     </div>
   );
-}
-
-function isNumeric(column: Column): boolean {
-  return column.type === 'number' || column.type === 'currency';
 }

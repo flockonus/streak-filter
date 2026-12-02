@@ -6,7 +6,7 @@ import { Table } from './Table.js';
 const columns: Column[] = [
   { id: 'name', title: 'Project name', type: 'text' },
   { id: 'start', title: 'Start date', type: 'date' },
-  { id: 'budget', title: '预算 Budget', type: 'currency', currency: 'USD' },
+  { id: 'budget', title: '预算 Budget', type: 'number' },
 ];
 
 const rows: Row[] = [
@@ -36,7 +36,7 @@ describe('Table', () => {
     );
 
     expect(cellTexts).toEqual([
-      ['Harbor View Tower', 'Mar 10, 2025', '$48,500,000.00'],
+      ['Harbor View Tower', 'Mar 10, 2025', '48,500,000'],
       ['Old Mill Loft', '', ''],
     ]);
   });

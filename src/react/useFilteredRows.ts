@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Column, Filter, FilterBatch, Row, ToFilterWorker } from '../core/index.js';
+import type { Column, Filter, FilterBatch, Row, Sort, ToFilterWorker } from '../core/index.js';
 
 export interface UseFilteredRowsOptions {
   columns: readonly Column[];
   rows: readonly Row[];
   /** Usually straight from `FilterBar`'s `onChange`. */
   filters: readonly Filter[];
+  /** Usually straight from `Table`'s `onSortChange`. `null` / absent: natural order. */
+  sort?: Sort | null | undefined;
 }
 
 export interface FilteredRows {
@@ -16,14 +18,24 @@ export interface FilteredRows {
 }
 
 /**
- * Filters `rows` in a Web Worker and streams the matches back, so typing stays responsive on
- * large pipelines. With no filters, `rows` is returned as-is and no Worker is started.
+ * Filters and sorts `rows` in a Web Worker and streams the matches back, already sorted, so
+ * typing and sorting stay responsive on large pipelines. With no filters and no sort, `rows`
+ * is returned as-is and no Worker is started.
  *
  * While a new request runs, the previous results stay on screen until its first batch arrives;
  * from then on the list only grows. Batches are applied at most once per animation frame.
  */
-export function useFilteredRows({ columns, rows, filters }: UseFilteredRowsOptions): FilteredRows {
-  const request = useMemo(() => ({ columns, rows, filters }), [columns, rows, filters]);
+export function useFilteredRows({
+  columns,
+  rows,
+  filters,
+  sort = null,
+}: UseFilteredRowsOptions): FilteredRows {
+  const request = useMemo(
+    (): Request => ({ columns, rows, filters, sort }),
+    [columns, rows, filters, sort],
+  );
+  const natural = filters.length === 0 && !sort;
   const [result, setResult] = useState<Result | null>(null);
   const client = useRef<FilterClient | null>(null);
 
@@ -36,19 +48,24 @@ export function useFilteredRows({ columns, rows, filters }: UseFilteredRowsOptio
   );
 
   useEffect(() => {
-    if (request.filters.length === 0) return;
+    if (request.filters.length === 0 && !request.sort) return;
     client.current ??= createFilterClient();
     return client.current.run(request, (matches, done) => {
       setResult({ request, rows: matches, done });
     });
   }, [request]);
 
-  if (filters.length === 0) return { rows, filtering: false };
+  if (natural) {
+    // Drop the last result: the next request should keep *these* rows on screen until its
+    // first batch, not flash back to whatever was shown before.
+    if (result) setResult(null);
+    return { rows, filtering: false };
+  }
   if (!result) return { rows, filtering: true };
   return { rows: result.rows, filtering: result.request !== request || !result.done };
 }
 
-type Request = UseFilteredRowsOptions;
+type Request = Omit<UseFilteredRowsOptions, 'sort'> & { sort: Sort | null };
 
 interface Result {
   request: Request;
@@ -62,7 +79,7 @@ interface FilterClient {
   dispose(): void;
 }
 
-/** One Worker per hook. Rows go over once per dataset; each request sends only filters. */
+/** One Worker per hook. Rows go over once per dataset; each request sends only filters and sort. */
 function createFilterClient(): FilterClient {
   const worker = new Worker(new URL('../worker/filter.worker.ts', import.meta.url), {
     type: 'module',
@@ -79,13 +96,13 @@ function createFilterClient(): FilterClient {
   };
 
   return {
-    run({ columns, rows, filters }, onUpdate) {
+    run({ columns, rows, filters, sort }, onUpdate) {
       if (sent?.columns !== columns || sent.rows !== rows) {
         post({ type: 'rows', columns, rows });
         sent = { columns, rows };
       }
       const id = ++latest;
-      post({ type: 'filter', id, filters });
+      post({ type: 'filter', id, filters, sort });
 
       const matches: Row[] = [];
       let done = false;

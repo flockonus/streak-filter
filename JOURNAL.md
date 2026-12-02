@@ -549,3 +549,59 @@ results didn't line up with what one expected from the data. Replaced by a fixed
 Verified in the browser on the 10k set: four chips (`Budget > 10000000`, `Start date: 2027-0`,
 `Start date ~ Jun`, `Project name ! harbor view tower`) give 847 rows, the same rows in the same
 order as an independent check written in the page against the raw JSON.
+
+## 2026-12-02 — Sorting, in the Worker (branch `pr/sorting-grouping`)
+
+Click a column header to sort: descending → ascending → none, one column at a time. Natural order
+(the order of `rows`) to start with. Every type sorts.
+
+**Sorting runs in the Worker, as part of the filter request.** Why:
+
+- Cost. Measured in Node on the 10k demo data: a text column takes ~12 ms at 10k rows and
+  ~116 ms at 100k (`Intl.Collator`); numbers ~2 ms / ~20 ms. 116 ms on the main thread is a
+  dropped-frames click; in the Worker it's invisible.
+- It's the backend's job in the real product, and the Worker stands in for the backend.
+- It keeps streaming. The worker computes a **sort order** (a `Uint32Array` permutation of row
+  indices, `core/engine/order.ts`) and the filter scan walks rows in that order, so batches
+  come out already sorted and the first batch is the top of the table. No protocol change beyond
+  `sort` on the request; results are still transferred indices.
+- Orders are **cached** per `column + direction` until the dataset changes, so typing filters
+  under an active sort doesn't re-sort.
+
+**Order rules** (`sortOrder`): text by `Intl.Collator` in the default locale (the worker's, which
+is the browser's), with `numeric: true` so `Tower 2` < `Tower 10`; numbers and dates by value.
+Empty cells (same rule as filtering: `null`, missing, blank text; also a non-number in a number
+or date column) go **last in both directions**. Ties keep natural order in both directions
+(explicit index tie-break, not reliance on sort stability).
+
+**Model in core** (`core/sort.ts`): `Sort { columnId, direction }`, `null` for none, and
+`nextSort(current, columnId)` for the click cycle. Pure, so a host rendering its own headers gets
+the same behaviour.
+
+**API.**
+
+- `Table` is controlled: `sort` + `onSortChange`. Without `onSortChange` the headers are plain
+  (no buttons), so a read-only table stays as it was. Controlled because the host already holds
+  the sort to pass it to the hook; `Table` only shows `rows` in the order given.
+- `useFilteredRows` takes `sort`. The Worker now starts when there are filters _or_ a sort.
+  The name stays (it would be `useVisibleRows` now); renaming is cheap if wanted.
+- Wiring, as in the demo: `Table onSortChange` → state → `useFilteredRows({ …, sort })`.
+
+**Header.** Title, then the type below it (smaller, muted). The ▼ / ▲ sits on the right, centred
+across both lines (a two-row grid). It's drawn by CSS from the `<th>`'s `aria-sort`, so the
+state lives in one attribute, and with empty alt text (`content: '▼' / ''`) screen readers hear
+`aria-sort`, not a glyph. The arrow's slot is always there (hidden when unsorted), so sorting
+never changes a column's width. A sortable header is a full-size `<button>` (the cell padding
+moved onto it).
+
+**Bug fixed in the hook** (found while verifying): after going back to natural order, the hook
+still held the last Worker result, and the next request showed _that_ until its first batch (a
+flash of an older sort, or of old filter results after clearing the bar). Natural order now drops
+the held result.
+
+**Measured** (Chrome, dev server, 10k rows, sort with no filters): the Worker part is ~12 ms, but
+a click takes ~1.6 s to settle, with main-thread long tasks up to ~440 ms. That's React and the
+DOM, not sorting. Streaming makes it worse for a re-sort: the table goes 10k → 1k → … → 10k
+rows, unmounting and remounting ~9k `<tr>`. Applying only the final batch (tried, not kept)
+settles in ~0.6 s; the long tasks remain (moving 10k keyed rows). Virtualising the table fixes
+both: only the visible rows render, and the first sorted batch is exactly what's visible.

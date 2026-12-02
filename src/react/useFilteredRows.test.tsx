@@ -6,6 +6,7 @@ import {
   type Filter,
   type FilterBatch,
   type Row,
+  type Sort,
   type ToFilterWorker,
 } from '../core/index.js';
 import { useFilteredRows } from './useFilteredRows.js';
@@ -46,11 +47,11 @@ const rows: Row[] = Array.from({ length: 2500 }, (_, index) => ({
   values: { n: index },
 }));
 
-function Probe({ filters }: { filters: Filter[] }) {
-  const result = useFilteredRows({ columns, rows, filters });
+function Probe({ filters, sort = null }: { filters: Filter[]; sort?: Sort | null }) {
+  const result = useFilteredRows({ columns, rows, filters, sort });
   return (
     <output data-filtering={result.filtering}>
-      {result.rows.length}:{result.rows.at(-1)?.id}
+      {result.rows.length}:{result.rows.at(0)?.id}…{result.rows.at(-1)?.id}
     </output>
   );
 }
@@ -64,9 +65,9 @@ afterEach(() => {
 });
 
 describe('useFilteredRows', () => {
-  it('returns rows untouched, with no Worker, while there are no filters', () => {
+  it('returns rows untouched, with no Worker, while there are no filters and no sort', () => {
     render(<Probe filters={[]} />);
-    expect(screen.getByRole('status')).toHaveTextContent('2500:r2499');
+    expect(screen.getByRole('status')).toHaveTextContent('2500:r0…r2499');
     expect(screen.getByRole('status')).toHaveAttribute('data-filtering', 'false');
     expect(FakeWorker.instances).toHaveLength(0);
   });
@@ -79,21 +80,49 @@ describe('useFilteredRows', () => {
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveAttribute('data-filtering', 'false');
     });
-    expect(screen.getByRole('status')).toHaveTextContent('499:r2499');
+    expect(screen.getByRole('status')).toHaveTextContent('499:r2001…r2499');
   });
 
   it('sends rows once, then only filters', async () => {
     const { rerender } = render(<Probe filters={[{ columnId: 'n', operator: '<', value: '5' }]} />);
     await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent('5:r4');
+      expect(screen.getByRole('status')).toHaveTextContent('5:r0…r4');
     });
     rerender(<Probe filters={[{ columnId: 'n', operator: '<', value: '3' }]} />);
     await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent('3:r2');
+      expect(screen.getByRole('status')).toHaveTextContent('3:r0…r2');
     });
 
     const [worker] = FakeWorker.instances;
     expect(worker?.received.map((message) => message.type)).toEqual(['rows', 'filter', 'filter']);
+  });
+
+  it('sorts in the Worker, with or without filters', async () => {
+    const desc: Sort = { columnId: 'n', direction: 'desc' };
+    const { rerender } = render(<Probe filters={[]} sort={desc} />);
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('2500:r2499…r0');
+    });
+    rerender(<Probe filters={[{ columnId: 'n', operator: '<', value: '3' }]} sort={desc} />);
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('3:r2…r0');
+    });
+    expect(FakeWorker.instances).toHaveLength(1);
+  });
+
+  it('after natural order, keeps showing it until the next request answers', async () => {
+    const desc: Sort = { columnId: 'n', direction: 'desc' };
+    const { rerender } = render(<Probe filters={[]} sort={desc} />);
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('2500:r2499…r0');
+    });
+    rerender(<Probe filters={[]} />);
+    rerender(<Probe filters={[{ columnId: 'n', operator: '<', value: '3' }]} />);
+    // Not the sorted result from two requests ago.
+    expect(screen.getByRole('status')).toHaveTextContent('2500:r0…r2499');
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('3:r0…r2');
+    });
   });
 
   it('terminates its Worker on unmount', async () => {

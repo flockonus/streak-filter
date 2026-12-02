@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react';
-import type { Column, Row } from '../../core/index.js';
+import { nextSort, type Column, type Row, type Sort } from '../../core/index.js';
 import { cx } from '../cx.js';
 import { createCellFormatter, type CellFormatter } from './formatCell.js';
 import styles from './Table.module.css';
@@ -9,6 +9,14 @@ export interface TableProps {
   rows: readonly Row[];
   /** BCP 47 locale for numbers and dates. Defaults to the browser's. */
   locale?: string | undefined;
+  /** The current sort, shown as ▼ / ▲ on its column. `null` / absent: natural order. */
+  sort?: Sort | null | undefined;
+  /**
+   * Makes headers sortable: a click asks for the next sort (descending → ascending → none, one
+   * column at a time). Usually feeds `useFilteredRows`, which does the sorting; `Table` shows
+   * `rows` in the order given.
+   */
+  onSortChange?: ((sort: Sort | null) => void) | undefined;
   /** Extra class on the root (the scroll container) — size it from the host layout. */
   className?: string | undefined;
 }
@@ -17,7 +25,7 @@ export interface TableProps {
  * Spreadsheet-like view. The root is the scroll container; the header row stays pinned while
  * rows scroll natively (both axes, so wide pipelines work).
  */
-export function Table({ columns, rows, locale, className }: TableProps) {
+export function Table({ columns, rows, locale, sort = null, onSortChange, className }: TableProps) {
   const cells = useMemo(
     (): CellSpec[] =>
       columns.map((column) => ({
@@ -34,8 +42,27 @@ export function Table({ columns, rows, locale, className }: TableProps) {
         <thead>
           <tr>
             {cells.map(({ column, className }) => (
-              <th key={column.id} scope="col" className={cx(className, styles.header)}>
-                {column.title}
+              <th
+                key={column.id}
+                scope="col"
+                aria-sort={sort?.columnId === column.id ? ARIA_SORT[sort.direction] : undefined}
+                className={cx(className, styles.header)}
+              >
+                {onSortChange ? (
+                  <button
+                    type="button"
+                    className={cx(styles.label, styles.sortable)}
+                    onClick={() => {
+                      onSortChange(nextSort(sort, column.id));
+                    }}
+                  >
+                    <HeaderLabel column={column} />
+                  </button>
+                ) : (
+                  <div className={styles.label}>
+                    <HeaderLabel column={column} />
+                  </div>
+                )}
               </th>
             ))}
           </tr>
@@ -47,6 +74,19 @@ export function Table({ columns, rows, locale, className }: TableProps) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+const ARIA_SORT = { desc: 'descending', asc: 'ascending' } as const;
+
+/** Title over its type; the ▼ / ▲ is drawn by CSS from the header's `aria-sort`. */
+function HeaderLabel({ column }: { column: Column }) {
+  return (
+    <>
+      <span className={styles.title}>{column.title}</span>{' '}
+      <span className={styles.type}>{column.type}</span>
+      <span className={styles.arrow} />
+    </>
   );
 }
 

@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import type { Column, Row } from '../../core/index.js';
+import { userEvent } from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import type { Column, Row, Sort } from '../../core/index.js';
 import { Table } from './Table.js';
 
 const columns: Column[] = [
@@ -18,10 +19,10 @@ const rows: Row[] = [
 ];
 
 describe('Table', () => {
-  it('renders one column header per column and one row per box', () => {
+  it('renders one column header per column, with its type, and one row per box', () => {
     render(<Table columns={columns} rows={rows} />);
     const headers = screen.getAllByRole('columnheader').map((th) => th.textContent);
-    expect(headers).toEqual(['Project name', 'Start date', '预算 Budget']);
+    expect(headers).toEqual(['Project name text', 'Start date date', '预算 Budget number']);
     // +1 for the header row
     expect(screen.getAllByRole('row')).toHaveLength(rows.length + 1);
   });
@@ -39,5 +40,32 @@ describe('Table', () => {
       ['Harbor View Tower', 'Mar 10, 2025', '48,500,000'],
       ['Old Mill Loft', '', ''],
     ]);
+  });
+
+  it('has plain headers without onSortChange', () => {
+    render(<Table columns={columns} rows={rows} />);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('asks for the next sort when a header is clicked', async () => {
+    const onSortChange = vi.fn<(sort: Sort | null) => void>();
+    const sort: Sort = { columnId: 'budget', direction: 'desc' };
+    render(<Table columns={columns} rows={rows} sort={sort} onSortChange={onSortChange} />);
+
+    await userEvent.click(screen.getByRole('button', { name: /Budget/ }));
+    expect(onSortChange).toHaveBeenLastCalledWith({ columnId: 'budget', direction: 'asc' });
+    await userEvent.click(screen.getByRole('button', { name: /Project name/ }));
+    expect(onSortChange).toHaveBeenLastCalledWith({ columnId: 'name', direction: 'desc' });
+  });
+
+  it('marks the sorted column with aria-sort', () => {
+    const { rerender } = render(
+      <Table columns={columns} rows={rows} sort={{ columnId: 'start', direction: 'asc' }} />,
+    );
+    const ariaSort = () =>
+      screen.getAllByRole('columnheader').map((th) => th.getAttribute('aria-sort'));
+    expect(ariaSort()).toEqual([null, 'ascending', null]);
+    rerender(<Table columns={columns} rows={rows} sort={null} />);
+    expect(ariaSort()).toEqual([null, null, null]);
   });
 });

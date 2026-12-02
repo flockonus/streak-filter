@@ -22,8 +22,67 @@
   .header {
     position: sticky;
     top: 0;
+    /* The padding moves to `.label`, so a sortable header is clickable edge to edge. */
+    padding: 0;
     font-weight: 600;
     background: var(--_bg-muted);
+  }
+
+  /* Title over type, with the sort arrow to the right, centred on both lines. */
+  .label {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    column-gap: 0.4em;
+    align-items: center;
+    width: 100%;
+    padding: 0.4em 0.75em;
+    text-align: inherit;
+  }
+
+  .sortable {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .sortable:focus-visible {
+    outline: 2px solid var(--_accent);
+    outline-offset: -2px;
+  }
+
+  .title {
+    grid-column: 1;
+  }
+
+  .type {
+    grid-column: 1;
+    font-size: 0.85em;
+    font-weight: 400;
+    color: var(--_fg-muted);
+  }
+
+  .arrow {
+    grid-area: 1 / 2 / span 2;
+    font-size: 0.75em;
+  }
+
+  /* Always takes its width (hidden when unsorted), so sorting never shifts a column. The empty
+     alt text keeps it silent: `aria-sort` already says it. */
+  .arrow::before {
+    content: '▼' / '';
+    visibility: hidden;
+  }
+
+  [aria-sort='descending'] .arrow::before {
+    visibility: visible;
+  }
+
+  [aria-sort='ascending'] .arrow::before {
+    content: '▲' / '';
+    visibility: visible;
   }
 
   .numeric {

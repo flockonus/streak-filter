@@ -1,11 +1,11 @@
 {"columns":["project","lead","status","start","due","inspected","email","city","country","cranes","budget","spent"],"rows":[
-["Harbor View Tower","Lena Fischer","In progress",1741564800000,1814313600000,1794960000000,"lena.fischer@example.com","Hamburg","Germany",3,48500000,21340000.5],
+["Harbor View Tower","Lena Fischer","In progress",1741564800000,1814313600000,1794960000000,"lena.fischer@example.com","Hamburg","Germany",3,48500000,-100.5],
 ["Riverside Clinic Annex","Адам Okafor","Planning",1799971200000,1838160000000,null,"m.okafor@example.com","Lagos","Nigeria",null,12750000,0],
 ["新宿 Rail Overpass","Kenji Watanabe","In progress",1725235200000,1829260800000,1795564800000,"k.watanabe@example.jp","Tokyo","Japan",5,96200000,58110420],
 ["Maple Street Townhomes","Emily Carter","Completed",1683504000000,1740700800000,1740009600000,"emily.carter@example.com","Portland","United States",1,6400000,6512300.75],
 ["Pudong Logistics Hub","Li Wei","On hold",1748736000000,null,1775952000000,"li.wei@example.cn","Shanghai","China",4,73000000,18920000],
 ["Lakeside Primary School","Sofia Rossi","Permitting",1791158400000,1851292800000,null,null,"Como","Italy",null,9800000,145000],
-["Desert Solar Farm Substation","Omar Haddad","In progress",1763596800000,1805068800000,1793318400000,"omar.haddad@example.com","Dubai","United Arab Emirates",2,31500000,12004500],
+["Desert Solar Farm Substation","Omar Haddad","In progress",1763596800000,1805068800000,1793318400000,"omar.haddad@example.com","Dubai","United Arab Emirates",2,31500000,-999],
 ["Old Mill Loft Conversion",null,"Planning",null,null,null,"info@oldmill.example.com","Manchester","United Kingdom",null,4200000,null],
 ["Northgate Parking Structure","Daniel Kim","Completed",1660521600000,1706659200000,1705881600000,"daniel.kim@example.com","Seoul","South Korea",2,18300000,17950000],
 ["Bayfront Convention Center","Isabela Costa","In progress",1707696000000,1822262400000,1795910400000,"isabela.costa@example.com.br","São Paulo","Brazil",6,210000000,132450000],

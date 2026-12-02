@@ -31,6 +31,16 @@ We go slow and deliberate, recommendations can be made within reason, human oper
 
 Never commit code, at end of each task, summarize neatly to inform human. Agent can suggest commit copy.
 
-Using CSS Modules to keep things clean and easy.
+Using CSS Modules to keep things clean and easy. This code repo must be kept clean, minimal, deliberate. Aim for high readability.
 
 Keep a JOURNAL.md to record implementation decisions as they are made.
+
+## Rules to keep (enforced; `npm run check` must pass)
+
+- `src/core` = engine: no React, CSS or DOM (type-checked without DOM lib + ESLint). Types must be structured-clone safe — filtering will run in a Web Worker.
+- `src/react` = UI. `demo/` imports only `streak-filter` / `streak-filter/core`, never internals.
+- CSS Modules, all inside `@layer streak-filter`. Every component root (incl. portaled popovers) does `composes: theme` from `src/styles/theme.module.css`; read private `--_*` vars, hosts set public `--sf-*`.
+- Relative imports in `src/` use `.js` extensions (NodeNext — keeps emitted `.d.ts` valid for all hosts).
+- Toolchain held back: TypeScript 6.0 (typescript-eslint), ESLint 9 (jsx-a11y).
+- In the sandbox, run npm with `npm_config_cache=$TMPDIR/npm-cache`.
+- Keep `.vscode/settings.json` and `.zed/settings.json` in sync.

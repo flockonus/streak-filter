@@ -75,7 +75,7 @@ Boundaries are enforced, not just conventions:
 | `npm run build:demo`    | Static demo → `dist-demo/`                                    |
 | `npm run build:pages`   | Static demo → `docs/` (committed on `demo`, GitHub Pages)     |
 
-## Toolchain notes
+## Toolchain notes 
 
 - **TypeScript 6.0**, not 7: `typescript-eslint` (type-aware linting) supports `<6.1` for now.
 - **ESLint 9**, not 10: `eslint-plugin-jsx-a11y` doesn't support ESLint 10 yet.

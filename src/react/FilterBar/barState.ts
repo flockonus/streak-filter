@@ -1,4 +1,9 @@
-import { operatorsFor, type Column, type Filter, type FilterOperator } from '../../core/index.js';
+import {
+  availableOperators,
+  type Column,
+  type Filter,
+  type FilterOperator,
+} from '../../core/index.js';
 
 /**
  * FilterBar state and its transitions — pure functions, no React.
@@ -45,18 +50,38 @@ export const emptyDraft: Draft = {
   part: 'column',
 };
 
-function allows(column: Column, operator: FilterOperator): boolean {
-  return operatorsFor(column.type).includes(operator);
+/** Operators of `column`'s chips, leaving out the chip at `except` (the one being edited). */
+function usedOn(chips: readonly Chip[], column: Column, except: number | null): FilterOperator[] {
+  return chips
+    .filter((chip, i) => i !== except && chip.column.id === column.id)
+    .map((chip) => chip.operator);
 }
 
-/** Filters on unknown columns, or with an operator their column can't take, are dropped. */
+/**
+ * Operators the active draft may use on `column`: those its type takes, minus `>` / `<` when
+ * another chip on that column already has them (see core `availableOperators`).
+ */
+export function operatorsAvailable(state: BarState, column: Column): FilterOperator[] {
+  return availableOperators(column.type, usedOn(state.chips, column, state.edit?.index ?? null));
+}
+
+function allows(state: BarState, column: Column, operator: FilterOperator): boolean {
+  return operatorsAvailable(state, column).includes(operator);
+}
+
+/**
+ * Filters on unknown columns, with an operator their column can't take, or repeating a `>` / `<`
+ * already on that column, are dropped.
+ */
 export function initialState(columns: readonly Column[], filters: readonly Filter[]): BarState {
   const byId = new Map(columns.map((column) => [column.id, column]));
   const chips: Chip[] = [];
   for (const { columnId, operator, value } of filters) {
     const column = byId.get(columnId);
-    if (column && allows(column, operator))
+    if (!column) continue;
+    if (availableOperators(column.type, usedOn(chips, column, null)).includes(operator)) {
       chips.push({ key: chips.length, column, operator, value });
+    }
   }
   return { chips, tail: emptyDraft, edit: null, nextKey: chips.length };
 }
@@ -79,26 +104,27 @@ export function goToPart(state: BarState, part: Part): BarState {
 }
 
 /**
- * Settles the column. With an operator the column allows (typed right after it, e.g.
+ * Settles the column. With an operator still available on it (typed right after it, e.g.
  * `budget>`), that's settled too and the input moves on to the value. Otherwise the input moves
- * to the operator, keeping the current one if the column allows it, else falling back to `:`.
+ * to the operator, keeping the current one if still available, else falling back to `:` (always
+ * available).
  */
 export function acceptColumn(state: BarState, column: Column, operator?: FilterOperator): BarState {
-  if (operator && allows(column, operator)) {
+  if (operator && allows(state, column, operator)) {
     return updateDraft(state, { column, query: column.title, operator, part: 'value' });
   }
   const current = activeDraft(state).operator;
   return updateDraft(state, {
     column,
     query: column.title,
-    operator: allows(column, current) ? current : ':',
+    operator: allows(state, column, current) ? current : ':',
     part: 'operator',
   });
 }
 
-function toChip(draft: Draft, key: number): Chip | null {
+function toChip(state: BarState, draft: Draft, key: number): Chip | null {
   const value = draft.value.trim();
-  if (!draft.column || !value || !allows(draft.column, draft.operator)) return null;
+  if (!draft.column || !value || !allows(state, draft.column, draft.operator)) return null;
   return { key, column: draft.column, operator: draft.operator, value };
 }
 
@@ -106,11 +132,11 @@ function toChip(draft: Draft, key: number): Chip | null {
 export function commit(state: BarState): BarState {
   if (state.edit) {
     const original = state.chips[state.edit.index];
-    const chip = original && toChip(state.edit.draft, original.key);
+    const chip = original && toChip(state, state.edit.draft, original.key);
     if (!chip) return state;
     return { ...state, chips: state.chips.with(state.edit.index, chip), edit: null };
   }
-  const chip = toChip(state.tail, state.nextKey);
+  const chip = toChip(state, state.tail, state.nextKey);
   if (!chip) return state;
   return { ...state, chips: [...state.chips, chip], tail: emptyDraft, nextKey: state.nextKey + 1 };
 }

@@ -34,6 +34,10 @@ function setup(defaultFilters: Filter[] = []) {
 }
 
 const chip = (label: string) => screen.getByRole('group', { name: label });
+const operatorOptions = () =>
+  within(screen.getByRole('listbox', { name: 'Operators' }))
+    .getAllByRole('option')
+    .map((option) => option.textContent);
 const optionTitles = () => screen.getAllByRole('option').map((option) => option.textContent);
 
 /** By text, not accessible name: happy-dom spaces out `<mark>` ("Start dat e"); browsers don't. */
@@ -132,11 +136,6 @@ describe('FilterBar — column autocomplete', () => {
 });
 
 describe('FilterBar — operators', () => {
-  const operatorOptions = () =>
-    within(screen.getByRole('listbox', { name: 'Operators' }))
-      .getAllByRole('option')
-      .map((option) => option.textContent);
-
   it('lists every operator for a number column, with : selected', async () => {
     const { user, input } = setup();
     await user.type(input, 'bud{Enter}');
@@ -358,5 +357,43 @@ describe('FilterBar — chips', () => {
     await user.keyboard('{ArrowRight}');
     expect(tail()).toHaveFocus();
     expect(applied()).toEqual([inProgress]);
+  });
+});
+
+describe('FilterBar — several filters on one column', () => {
+  it('allows any number of equals, contains and not equal', async () => {
+    const { user, input, applied } = setup();
+    await user.type(
+      input,
+      'stat:Planning{Enter}stat:On hold{Enter}stat~prog{Enter}stat!Done{Enter}',
+    );
+    expect(applied()).toEqual([
+      { columnId: 'status', operator: ':', value: 'Planning' },
+      { columnId: 'status', operator: ':', value: 'On hold' },
+      { columnId: 'status', operator: '~', value: 'prog' },
+      { columnId: 'status', operator: '!', value: 'Done' },
+    ]);
+  });
+
+  it('offers > and < only once per column', async () => {
+    const { user, input } = setup([bigBudget]);
+    await user.type(input, 'bud{Enter}');
+    expect(operatorOptions()).toEqual([':equals', '<less than', '~contains', '!not equal']);
+
+    await user.keyboard('<5000{Enter}');
+    await user.type(input, 'bud{Enter}');
+    expect(operatorOptions()).toEqual([':equals', '~contains', '!not equal']);
+  });
+
+  it('lands on the operator list when a taken > is typed after the column', async () => {
+    const { user, input, tail } = setup([bigBudget]);
+    await user.type(input, 'bud>');
+    expect(tail()).toHaveAccessibleName('Operator');
+    expect(operatorOptions()).not.toContain('>more than');
+  });
+
+  it('drops a repeated > from the default filters', () => {
+    setup([bigBudget, { ...bigBudget, value: '5' }]);
+    expect(screen.getAllByRole('group')).toHaveLength(1);
   });
 });

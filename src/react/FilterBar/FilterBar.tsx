@@ -14,7 +14,6 @@ import {
 import {
   createColumnSearch,
   isFilterOperator,
-  operatorsFor,
   type Column,
   type Filter,
   type FilterOperator,
@@ -31,6 +30,7 @@ import {
   editChip,
   goToPart,
   initialState,
+  operatorsAvailable,
   removeChip,
   updateDraft,
   type BarState,
@@ -78,7 +78,9 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     [draft.part, draft.query, search],
   );
   const operators =
-    draft.part === 'operator' && draft.column ? operatorsFor(draft.column.type) : NO_OPERATORS;
+    draft.part === 'operator' && draft.column
+      ? operatorsAvailable(state, draft.column)
+      : NO_OPERATORS;
   const optionCount = draft.part === 'column' ? matches.length : operators.length;
   const activeIndex = Math.min(active, optionCount - 1);
   const listVisible = open && optionCount > 0;
@@ -122,7 +124,7 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     const landed = activeDraft(next);
     setState(next);
     setOpen(landed.part === 'operator');
-    setActive(operatorIndex(landed));
+    setActive(operatorIndex(next));
     pendingCaret.current = { target: next.edit ? 'edit' : 'tail', at };
   }
 
@@ -183,7 +185,7 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
   function moveHighlight(step: number) {
     if (!listVisible) {
       setOpen(true);
-      setActive(operatorIndex(draft));
+      setActive(operatorIndex(state));
     } else {
       setActive((activeIndex + step + optionCount) % optionCount);
     }
@@ -420,10 +422,11 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
   );
 }
 
-/** Where the operator list starts: on the draft's current operator (0 outside that part). */
-function operatorIndex(draft: Draft): number {
+/** Where the operator list starts: on the active draft's operator (0 outside that part). */
+function operatorIndex(state: BarState): number {
+  const draft = activeDraft(state);
   if (draft.part !== 'operator' || !draft.column) return 0;
-  return Math.max(0, operatorsFor(draft.column.type).indexOf(draft.operator));
+  return Math.max(0, operatorsAvailable(state, draft.column).indexOf(draft.operator));
 }
 
 /** What the input shows for the draft's active part. */

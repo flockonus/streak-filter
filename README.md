@@ -17,6 +17,10 @@ import 'streak-filter/style.css'; // once, anywhere in the app
 Each chip is a `Filter` (`{ columnId, operator, value }`). `onChange` receives the filters to
 apply; a chip being edited is left out until it's committed.
 
+How filters combine: on one column, `:` equals and `~` contains are OR'd; `>` and `<` (one of each
+at most, numbers and dates only) bound a range; `!` not equal removes matching rows in a final
+pass. Different columns are AND'd.
+
 `Table`'s root is its scroll container: give it a height (or `flex: 1; min-height: 0`) from your
 layout.
 

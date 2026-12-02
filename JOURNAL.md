@@ -238,3 +238,49 @@ appear in the list, in operator tooltips and in chip names for screen readers ("
 
 **One generic `Listbox`** serves both popups (it replaces `ColumnSuggestions`). What each option
 looks like is in `Options.tsx`. Arrow navigation is shared too.
+
+## 2026-12-02 — Several filters, and how they combine (same branch)
+
+The demo now starts with an empty bar; `defaultFilters` stays in the API for saved views.
+
+**Combination rules (from review). The filter engine must implement exactly this:**
+
+| Operator      | Per column  | Combines as                                       |
+| ------------- | ----------- | ------------------------------------------------- |
+| `:` equals    | any number  | OR with the column's other `:` / `~` filters      |
+| `~` contains  | any number  | OR with the column's other `:` / `~` filters      |
+| `>` more than | at most one | AND (with `<`, a range)                           |
+| `<` less than | at most one | AND (with `>`, a range)                           |
+| `!` not equal | any number  | last pass: removes every row equal to any of them |
+
+Different columns combine with AND. Per row, in order:
+
+1. For each column with `:` / `~` filters, at least one must match (OR within the column).
+2. For each column with `>` / `<`, every bound must hold.
+3. Steps 1 and 2 must hold on every column (AND across columns).
+4. Last pass: drop the row if it equals any `!` filter, on any column.
+
+Notes for the engine:
+
+- **Grouping**: by column, then by operator, so each row costs one pass. Precompute per filter
+  (parse numbers and dates, lowercase text once), not per row. That fits the Worker plan.
+- `:` and `~` share one OR group. That's my reading of the brief ("can have multiple, will behave
+  like an OR"), so `Status: Planning` + `Status ~ hold` shows both. Confirm when building.
+- `!` being a removal pass means it wins over anything else: `Status: Done` + `Status ! Done` shows
+  nothing for that column.
+- Open questions: case and accent sensitivity for text `:` (the column search folds both); how
+  `~` reads numbers and dates (formatted text, or raw digits?); empty cells (suggest: they never
+  match `:` / `~` / `>` / `<` and are never removed by `!`); how to parse date values (`2026`,
+  `2026-03`, relative dates).
+- Not yet the brief's "all / any" toggle: these fixed rules replace it for now.
+
+**What the bar enforces now:** `>` and `<` are offered only while the column doesn't already
+have one. The rule is core's `availableOperators(type, usedOnColumn)`, and the bar's
+`operatorsAvailable(state, column)` applies it. A chip being edited doesn't count against
+itself, so it keeps its own `>`. Typing a taken `>` after a column lands on the operator list,
+the same as an operator the type can't take. A repeated `>` / `<` in `defaultFilters` is dropped
+(first one wins). Alternatives considered for a second `>`: replace the old chip, or jump into
+it. Both are surprising side effects of typing, so it's simply not offered.
+
+Duplicate chips (`Status: Done` twice) are allowed. They're harmless under OR and not worth a rule
+yet.

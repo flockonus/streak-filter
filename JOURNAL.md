@@ -90,3 +90,115 @@ hosts often pass CSS-module lookups (`string | undefined`), and a bare `string` 
 The demo hit this straight away.
 
 New theme token: `--sf-bg-muted` (header background).
+
+## 2026-12-02 — Column autocomplete (stacked PR 2, branch `pr/filter-chips`)
+
+First stage of the filter grammar: `column` → `operator` → `value` → chip, typed in one input.
+This PR covers the column stage; the accepted column becomes a `Status:` token in front of the
+input, and the value stage is only a stub (Escape / Backspace on empty go back).
+
+**Matching lives in core** (`src/core/search/`), as `createColumnSearch(columns)` →
+`search(query)`. It's pure and tested in Node. It runs on the main thread: with 1,000 columns a
+search takes 0.06 ms (1 char) to 3.7 ms (10 chars, worst case), so a Worker round trip
+isn't worth it.
+
+**Scoring.** The match starts at an anchor, and the anchor sets the best possible score:
+title start 1.0, later word start 0.95, inside a word ("contains") 0.5. Each typo then takes
+0.1 off for a QWERTY neighbour ("fat finger") or 0.2 for any other wrong, missing, extra or
+swapped letter (weighted Damerau–Levenshtein, approximate-prefix form). Costs are integers in
+tenths, so budgets compare exactly. Choices beyond the brief, open to revisit:
+
+- **The first character must match exactly at the anchor.** Without this, 2–3 character queries
+  fuzzily matched nearly every title. With it, typing more only narrows the set and every result
+  is explainable. Cost: a typo in the first letter isn't forgiven.
+- Typo budget: none at 1 char (title/word starts only, no contains), one edit for 2–4 chars,
+  two from 5. Two QWERTY slips cost the same as one other edit.
+- Swapped neighbours count as one edit (0.2): a common typo the brief didn't list.
+- A word starts after any non-letter/digit, not only a space (`e-mail`, `(EUR)`, emoji).
+- Case- and accent-insensitive (`sao` → `São Paulo`). Spans map back to the original title for
+  highlighting, including CJK and emoji.
+- Ties keep column order. That's predictable, and the host controls the order.
+- Known noise: `st` also lists `クレーン Cranes` at 0.4 (a trailing `s` plus a "missing" `t`).
+  It ranks last. A minimum score, or no typos in contains mode under 3–4 chars, would remove it
+  if it's a problem with real column sets.
+
+**Combobox UI.** WAI-ARIA 1.2 pattern: focus stays in the input, `aria-activedescendant` points
+to the highlighted option, and options are picked on `mousedown` so the input never blurs. Keys:
+typing opens the list from 1 char; ↑/↓ move and wrap (↓ on an empty input browses every column);
+Enter / Space / `:` accept; Escape closes the list, then clears the input. Space and `:` never
+end up in a column query, so they're always swallowed. Keys are ignored during IME composition
+(Japanese input uses Enter/Space to confirm). Tab is deliberately not an accept key here, because
+the brief reserves it for the value stage.
+
+**Listbox is not portaled yet**: it's absolutely positioned under the input, inside the bar.
+That's enough for the demo. If a host clips overflow, the next step is the Popover API (top
+layer) rather than a React portal. The theme `composes` rule is already in place for that.
+
+**`FilterBar` now requires `columns`.**
+
+Tooling notes: Vitest 5 has no `bench()` (the `bench` script is now dead; timings above were
+measured ad hoc). happy-dom computes `<mark>`-split accessible names as `"Start dat e"`, so the
+tests find options by text content. `@testing-library/user-event` needs the named `userEvent`
+import under NodeNext.
+
+## 2026-12-02 — Chips: `[column, operator, value]`, editable like text (same branch)
+
+Revised on review: a chip is the whole tuple, not just the column. It's created on Enter / Tab
+in the value part, and only once there is a value (an empty value might later mean "is empty",
+but that's undecided).
+
+**State is pure functions** (`src/react/FilterBar/barState.ts`, no React): `chips`, the
+`tail` draft (the new filter after the last chip, always present), and an optional `edit`
+(a chip reopened in place). The tail is kept while a chip is edited, so clicking into a chip
+never throws away half-typed text.
+
+**Editing.** Clicking any part (column, operator, value) reopens the chip with the input on that
+part and the caret where you clicked (`document.caretPositionFromPoint`; without it, the
+caret goes to the end). Rules:
+
+- While a chip is being edited it is left out of `onChange` (not applied). It shows a dashed
+  outline instead of a fill.
+- Leaving it (Enter / Tab, ← → out, clicking elsewhere, focus leaving the bar) commits the
+  edit if it's complete, otherwise restores the original. Escape always restores.
+- Changing the column keeps the operator and value.
+
+**Keyboard, as if the bar were text:** ← at the start of a part goes to the previous part, then
+into the previous chip at its end. → at the end goes forward, out of an edited chip into the
+next one. Backspace at the start of the value or operator steps back a part. At the start of
+the column it removes the chip before it ("backspace into the chip"). × removes a chip too.
+
+**Operators** are typed, not picked from a list yet: in the operator part, type one of
+`: > < ~ !`. As a shortcut, an operator typed first in an empty value replaces the current one
+(`Budget:` then `>` gives `Budget >`). The operator autocomplete from the brief is still to do.
+
+**Printable characters are read from the text (`onChange`), not from keydown.** Found while
+testing in the browser: text inserted without a usable `keydown.key` (paste, IMEs, Android
+virtual keyboards) skipped Space / `:` / operator handling. Now keydown only handles
+navigation keys (Enter, Tab, Escape, arrows, Backspace). The input diffs old and new text to
+find the one character typed. Pasting a whole expression (`city:Tokyo`) is not parsed. That
+could be a follow-up.
+
+**Segments are `<button tabIndex={-1}>`**: screen readers can activate them, they're not tab
+stops, and keyboard users reach them with ← →. Each chip is a `role="group"` labelled in words
+("Budget more than 1000"). The operator's title says what it means.
+
+**Public API:** `defaultFilters` (uncontrolled; filters on unknown columns are dropped) and
+`onChange(filters)`. `onChange` is called with the applied filters only when they actually
+change (compared by content, so StrictMode double effects don't re-emit). New in core:
+`Filter`, `FilterOperator`, `FILTER_OPERATORS`, `isFilterOperator`.
+
+**Lint-driven shape:** the React Compiler lint (`react-hooks` v7) rejects refs reached through
+helpers called during render. So the draft UI is a `ChipParts` component, and input handlers sit
+directly on the two `<input>`s instead of inside a props object.
+
+## 2026-12-02 — Accept keys revised: Enter / Tab / `:` (not Space)
+
+Revised on review. A column is accepted with Enter, Tab or `:` (or a click). Space is now plain
+text in the column query, so multi-word titles can be typed: `start d` finds `Start date`. The
+matcher already handled spaces, because it keeps inner whitespace and only trims the ends.
+This replaces "Tab is not an accept key" above. Tab accepts only when there's a column to accept;
+otherwise it moves focus out of the bar as usual. In the operator part, Space still moves on to
+the value.
+
+The bar holds any number of chips. Each chip is an independent filter; how they combine (all /
+any) is the engine's call, still to come.

@@ -9,3 +9,7 @@
 export const CORE_API_VERSION = 0;
 
 export type { CellValue, Column, ColumnType, Row } from './types.js';
+export { FILTER_OPERATORS, isFilterOperator } from './filter.js';
+export type { Filter, FilterOperator } from './filter.js';
+export { createColumnSearch } from './search/columnSearch.js';
+export type { ColumnMatch } from './search/columnSearch.js';

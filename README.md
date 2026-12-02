@@ -10,9 +10,12 @@ import { FilterBar, Table } from 'streak-filter';
 import type { Column, Row } from 'streak-filter/core';
 import 'streak-filter/style.css'; // once, anywhere in the app
 
-<FilterBar />
+<FilterBar columns={columns} defaultFilters={saved} onChange={(filters) => applyFilters(filters)} />
 <Table columns={columns} rows={rows} className={styles.fillRemainingHeight} />
 ```
+
+Each chip is a `Filter` (`{ columnId, operator, value }`). `onChange` receives the filters to
+apply; a chip being edited is left out until it's committed.
 
 `Table`'s root is its scroll container: give it a height (or `flex: 1; min-height: 0`) from your
 layout.

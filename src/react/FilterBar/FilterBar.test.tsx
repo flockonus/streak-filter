@@ -1,12 +1,258 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import type { Column, Filter } from '../../core/index.js';
 import { FilterBar } from './FilterBar.js';
 
-describe('FilterBar', () => {
+const columns: Column[] = [
+  { id: 'status', title: 'Status', type: 'text' },
+  { id: 'start', title: 'Start date', type: 'date' },
+  { id: 'budget', title: 'Budget', type: 'number' },
+];
+
+const inProgress: Filter = { columnId: 'status', operator: ':', value: 'In progress' };
+const bigBudget: Filter = { columnId: 'budget', operator: '>', value: '1000' };
+
+function setup(defaultFilters: Filter[] = []) {
+  const user = userEvent.setup();
+  const onChange = vi.fn<(filters: Filter[]) => void>();
+  render(
+    <>
+      <FilterBar columns={columns} defaultFilters={defaultFilters} onChange={onChange} />
+      <button type="button">Outside</button>
+    </>,
+  );
+  /** The trailing draft's input (the last one; an edited chip adds another before it). */
+  const tail = () => {
+    const input = within(screen.getByRole('search')).getAllByRole('combobox').at(-1);
+    if (!input) throw new Error('No tail input');
+    return input;
+  };
+  /** The filters most recently reported as applied. */
+  const applied = () => onChange.mock.lastCall?.[0];
+  return { user, onChange, applied, tail, input: tail() };
+}
+
+const chip = (label: string) => screen.getByRole('group', { name: label });
+const optionTitles = () => screen.getAllByRole('option').map((option) => option.textContent);
+
+/** By text, not accessible name: happy-dom spaces out `<mark>` ("Start dat e"); browsers don't. */
+function getOption(title: string): HTMLElement {
+  const option = screen.getAllByRole('option').find((element) => element.textContent === title);
+  if (!option) throw new Error(`No option "${title}"`);
+  return option;
+}
+
+describe('FilterBar — column autocomplete', () => {
   it('renders a search landmark and merges the host className', () => {
-    render(<FilterBar className="host-class" />);
-    const bar = screen.getByRole('search', { name: 'Filter boxes' });
-    expect(bar).toBeInTheDocument();
-    expect(bar).toHaveClass('host-class');
+    render(<FilterBar columns={columns} className="host-class" />);
+    expect(screen.getByRole('search', { name: 'Filter boxes' })).toHaveClass('host-class');
+  });
+
+  it('suggests matching columns from the first character, best first', async () => {
+    const { user, input } = setup();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    await user.type(input, 's');
+    expect(input).toHaveAttribute('aria-expanded', 'true');
+    expect(optionTitles()).toEqual(['Status', 'Start date']);
+    expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('highlights the matched part of each title', async () => {
+    const { user, input } = setup();
+    await user.type(input, 'dat');
+    expect(within(getOption('Start date')).getByText('dat').tagName).toBe('MARK');
+  });
+
+  it('moves the highlight with the arrow keys and accepts with Enter', async () => {
+    const { user, input } = setup();
+    await user.type(input, 'st{ArrowDown}');
+    expect(input).toHaveAttribute('aria-activedescendant', getOption('Start date').id);
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('search')).toHaveTextContent('Start date:');
+    expect(screen.getByRole('combobox', { name: 'Start date value' })).toHaveFocus();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it.each(['{Enter}', '{Tab}', ':'])('accepts the top match with %s', async (key) => {
+    const { user, input } = setup();
+    await user.type(input, `bud${key}`);
+    expect(screen.getByRole('combobox', { name: 'Budget value' })).toHaveFocus();
+  });
+
+  it('types Space into the query, for multi-word titles', async () => {
+    const { user, input } = setup();
+    await user.type(input, 'start d');
+    expect(input).toHaveValue('start d');
+    expect(optionTitles()).toEqual(['Start date']);
+  });
+
+  it('lets Tab leave the bar when there is no column to accept', async () => {
+    const { user, input } = setup();
+    await user.type(input, 'zzz{Tab}');
+    expect(screen.getByRole('button', { name: 'Outside' })).toHaveFocus();
+  });
+
+  it('accepts a column on click', async () => {
+    const { user, input } = setup();
+    await user.type(input, 'st');
+    await user.click(getOption('Start date'));
+    expect(screen.getByRole('combobox', { name: 'Start date value' })).toHaveFocus();
+  });
+
+  it('browses every column with ArrowDown on an empty input', async () => {
+    const { user, input } = setup();
+    await user.click(input);
+    await user.keyboard('{ArrowDown}');
+    expect(optionTitles()).toEqual(['Status', 'Start date', 'Budget']);
+  });
+
+  it('closes on Escape, then clears the draft on a second Escape', async () => {
+    const { user, input } = setup();
+    await user.type(input, 'st{Escape}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveValue('st');
+
+    await user.keyboard('{Escape}');
+    expect(input).toHaveValue('');
+  });
+});
+
+describe('FilterBar — chips', () => {
+  it('turns column, operator and value into a chip on Enter, and applies it', async () => {
+    const { user, input, applied, tail } = setup();
+    await user.type(input, 'bud:5{Enter}');
+
+    expect(chip('Budget is 5')).toBeInTheDocument();
+    expect(applied()).toEqual([{ columnId: 'budget', operator: ':', value: '5' }]);
+    expect(tail()).toHaveAccessibleName('Column');
+    expect(tail()).toHaveValue('');
+    expect(tail()).toHaveFocus();
+  });
+
+  it('commits on Tab too; spaces are fine inside a value', async () => {
+    const { user, input, applied } = setup();
+    await user.type(input, 'stat:In progress{Tab}');
+    expect(applied()).toEqual([inProgress]);
+  });
+
+  it('takes an operator typed at the start of the value', async () => {
+    const { user, input, applied } = setup();
+    await user.type(input, 'bud:>1000{Enter}');
+    expect(chip('Budget more than 1000')).toBeInTheDocument();
+    expect(applied()).toEqual([bigBudget]);
+  });
+
+  it('reads accept and operator characters from text, not only keydown (paste, virtual keyboards)', async () => {
+    const { user, input, tail } = setup();
+    await user.type(input, 'bud');
+    await user.paste(':');
+    expect(tail()).toHaveAccessibleName('Budget value');
+
+    await user.keyboard('{Backspace}');
+    await user.paste('<');
+    expect(tail()).toHaveAccessibleName('Budget value');
+    expect(screen.getByRole('button', { name: '<' })).toBeInTheDocument();
+  });
+
+  it('needs a value before it becomes a chip', async () => {
+    const { user, input, onChange } = setup();
+    await user.type(input, 'bud:{Enter}');
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('backspaces from the value through the operator to the column', async () => {
+    const { user, input, tail } = setup();
+    await user.type(input, 'bud:{Backspace}');
+    expect(tail()).toHaveAccessibleName('Operator');
+
+    await user.keyboard('<');
+    expect(tail()).toHaveAccessibleName('Budget value');
+    expect(screen.getByRole('button', { name: '<' })).toHaveAttribute('title', 'less than');
+
+    await user.keyboard('{Backspace}{Backspace}');
+    expect(tail()).toHaveAccessibleName('Column');
+    expect(tail()).toHaveValue('Budget');
+  });
+
+  it('edits a chip in place when a part is clicked; unapplied until committed', async () => {
+    const { user, applied } = setup([inProgress, bigBudget]);
+    await user.click(
+      within(chip('Status is In progress')).getByRole('button', { name: 'In progress' }),
+    );
+
+    const editing = chip('Status is In progress');
+    expect(editing).toHaveAttribute('data-editing');
+    expect(applied()).toEqual([bigBudget]);
+
+    const input = within(editing).getByRole('combobox', { name: 'Status value' });
+    expect(input).toHaveFocus();
+    await user.clear(input);
+    await user.type(input, 'Planning{Enter}');
+
+    expect(chip('Status is Planning')).not.toHaveAttribute('data-editing');
+    expect(applied()).toEqual([{ ...inProgress, value: 'Planning' }, bigBudget]);
+  });
+
+  it('keeps operator and value when the column is changed', async () => {
+    const { user, applied } = setup([inProgress]);
+    await user.click(screen.getByRole('button', { name: 'Status' }));
+    const input = within(chip('Status is In progress')).getByRole('combobox', { name: 'Column' });
+
+    await user.clear(input);
+    await user.type(input, 'sta{ArrowDown}{Enter}{Enter}');
+    expect(applied()).toEqual([{ ...inProgress, columnId: 'start' }]);
+  });
+
+  it('reverts an edit on Escape', async () => {
+    const { user, applied } = setup([inProgress]);
+    await user.click(screen.getByRole('button', { name: 'In progress' }));
+    await user.keyboard('zzz{Escape}');
+
+    expect(chip('Status is In progress')).not.toHaveAttribute('data-editing');
+    expect(applied()).toEqual([inProgress]);
+  });
+
+  it('keeps an edit when focus leaves the bar', async () => {
+    const { user, applied } = setup([inProgress]);
+    await user.click(screen.getByRole('button', { name: 'In progress' }));
+    await user.keyboard('!');
+    await user.click(screen.getByRole('button', { name: 'Outside' }));
+
+    await waitFor(() => {
+      expect(applied()).toEqual([{ ...inProgress, value: 'In progress!' }]);
+    });
+  });
+
+  it('removes a chip with its × button', async () => {
+    const { user, applied } = setup([inProgress, bigBudget]);
+    await user.click(screen.getByRole('button', { name: 'Remove filter Status is In progress' }));
+    expect(screen.queryByRole('group', { name: 'Status is In progress' })).not.toBeInTheDocument();
+    expect(applied()).toEqual([bigBudget]);
+  });
+
+  it('removes the chip before the caret on Backspace', async () => {
+    const { user, input, applied } = setup([inProgress, bigBudget]);
+    await user.click(input);
+    await user.keyboard('{Backspace}');
+    expect(applied()).toEqual([inProgress]);
+  });
+
+  it('moves into the previous chip with ← and back out with →', async () => {
+    const { user, input, applied, tail } = setup([inProgress]);
+    await user.click(input);
+    await user.keyboard('{ArrowLeft}');
+
+    const edit = within(chip('Status is In progress')).getByRole('combobox');
+    expect(edit).toHaveFocus();
+    expect(edit).toHaveValue('In progress');
+    expect(applied()).toEqual([]);
+
+    await user.keyboard('{ArrowRight}');
+    expect(tail()).toHaveFocus();
+    expect(applied()).toEqual([inProgress]);
   });
 });

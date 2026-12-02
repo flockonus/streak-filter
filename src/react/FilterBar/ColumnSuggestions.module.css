@@ -1,0 +1,35 @@
+@layer streak-filter {
+  /* Drops below the input, over the table. */
+  .root {
+    composes: theme from '../../styles/theme.module.css';
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 1;
+    min-width: 16em;
+    max-height: 18em;
+    padding: 4px;
+    overflow-y: auto;
+    background: var(--_bg);
+    border: 1px solid var(--_border);
+    border-radius: var(--_radius);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
+  }
+
+  .option {
+    padding: 0.2em 0.5em;
+    white-space: nowrap;
+    border-radius: calc(var(--_radius) - 2px);
+    cursor: default;
+  }
+
+  .option[aria-selected='true'] {
+    background: color-mix(in srgb, var(--_accent) 12%, transparent);
+  }
+
+  .mark {
+    font-weight: 600;
+    color: var(--_accent);
+    background: none;
+  }
+}

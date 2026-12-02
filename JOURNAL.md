@@ -371,3 +371,181 @@ Simplifications that fell out:
 
 Engine impact: none. A column still never holds two `>`, two `<`, two `$SET`, or `$NONE` plus
 anything else, so the combination rules stand.
+
+## 2026-12-02 — Filter engine, in a Web Worker, streaming (branch `pr/filter-implementation`)
+
+The chips now filter the table. The brief's framing: filtering belongs to the backend; a Web
+Worker stands in for it here, so the engine is kept trivial (one row at a time, no indexes).
+
+**Three layers.**
+
+- `src/core/engine/` (plain TS, tested in Node): `operand.ts` reads typed values, `compile.ts`
+  turns filters into one row predicate, `scan.ts` scans in chunks, `host.ts` is the worker side
+  of the protocol, with `post` / `pause` injected so it's testable without a Worker.
+- `src/worker/filter.worker.ts`: ~20 lines binding the host to the Worker globals. It has its
+  own `tsconfig.worker.json` (`ES2023` + `WebWorker` lib: no DOM), and ESLint holds it to the
+  same rules as core, with worker globals.
+- `src/react/useFilteredRows.ts`: owns the Worker, returns `{ rows, filtering }`. Public API.
+  `FilterBar` gets `busy` for the spinner. The bar still doesn't filter anything itself: the
+  host wires `onChange` → `useFilteredRows` → `Table` (see the demo).
+
+**Reading values** (`operand.ts`). A value the column can't take makes the filter **skipped**
+(as if absent), never "match nothing". `>` / `<` on text is skipped the same way (the bar never
+offers it, but the engine enforces the core rule too).
+
+- Numbers: keep digits and `.`, drop everything else (`1,000`, `1_000`, `$1000` → 1000). Also a
+  leading `-`, which the brief didn't mention: negative values exist (losses, deltas).
+  `1.2.3` is invalid rather than guessed.
+- Dates: `new Date(input)`, as the brief says, then reduced to a **calendar day**: date-only ISO
+  (`2026-03-01`) parses as UTC midnight, other forms (`Mar 1 2026`) as local midnight; both
+  become the day they name. Cells are compared by UTC day too, so `:` means "same day" and
+  `> 2026-03-01` starts on Mar 2. Tests pass in UTC, Los Angeles, Tokyo and UTC+14. Quirks of
+  `new Date` come along (`2026` is Jan 1 2026; Chrome reads `5` as May 2001); accepted for now.
+
+**Operators per type**, as the brief. Lowercased for `:` `!` `~`, no accent folding.
+
+| op  | text                | number                   | date                           |
+| --- | ------------------- | ------------------------ | ------------------------------ |
+| `:` | equal               | equal                    | same day                       |
+| `>` | (skipped)           | more than                | later day                      |
+| `<` | (skipped)           | less than                | earlier day                    |
+| `~` | `.includes()`       | raw digits `.includes()` | the table's text `.includes()` |
+| `!` | not equal (removes) | not equal (removes)      | not same day (removes)         |
+
+- `~` on numbers matches the raw digits (`48500000`), with `,` / `_` stripped from the query so
+  `~48,5` still works.
+- `~` on dates matches **what the table shows** (`Mar 10, 2025`), not epoch milliseconds: digits
+  of an epoch are meaningless to a user and match almost anything (`~17`). Typing a year
+  (`~2026`) or a month (`~mar`) works through the formatted text. For that, the cell formatter
+  moved from `react/Table` to `core/format.ts`, so the engine and the table share it; the hook
+  takes a `locale` to match a `Table` given one.
+- Empty cells: `null`, missing, and blank/whitespace text. They never match `:` `~` `>` `<`, and
+  `!` never removes them (both open questions in the previous entry, answered as suggested).
+
+**Combination** is exactly the table in "Several filters, and how they combine": per column,
+`:` / `~` form one OR group; `>`, `<`, `$SET`, `$NONE` are AND'd; columns AND'd; `!` removes
+last. Compiled once per request into a flat list of row tests; nothing is parsed per row.
+
+**Protocol** (`host.ts`):
+
+- `{ type: 'rows', columns, rows }`: once per dataset, and only once the user filters (no
+  filters → the hook returns `rows` untouched and never starts a Worker).
+- `{ type: 'filter', id, filters, locale }`: per request. Only filters cross the boundary.
+- Back: `{ type: 'batch', id, indices: Uint32Array, scanned, total, done }`, one per 1,000 rows
+  scanned (the brief's number; empty batches too, they carry progress). Indices, not rows: the
+  main thread already has the rows. The array's buffer is **transferred**, not copied.
+- A newer request supersedes the current one: the worker yields between chunks (a
+  `MessageChannel` round trip; `setTimeout(0)` is clamped to 4 ms after a few nestings) and
+  stops if a newer `id` arrived. The hook ignores batches for any other `id`.
+
+**"Share buffer pointer where possible"**: done for results (transfer). Rows can't be shared:
+they're objects, so they're structured-cloned once per dataset. `SharedArrayBuffer` needs
+cross-origin isolation (COOP/COEP), which a Gmail extension can't count on. If the clone shows
+up in profiles, the next step is columnar typed arrays for number/date columns (transferable,
+or shared where isolation exists). Measured: 7 ms main-thread cost to post 20,000 rows.
+
+**UI side of streaming.** Matches are appended, and applied at most once per animation frame
+(`requestAnimationFrame`), so 100 batches don't mean 100 renders. The previous results stay
+until the new request's first batch, so the table doesn't blank between keystrokes. `Table`
+rows are memoised, so an append renders only the new rows.
+
+**Spinner.** `FilterBar busy` shows a ring at the end of the line, as the brief asks. Its slot is
+always there (1em), so it never shifts the input. It fades in only after 150 ms (CSS
+`animation-delay`), so fast filters don't flash it on every keystroke. It's an indeterminate
+`role="progressbar"` labelled "Filtering": findable by assistive tech, not announced on every
+change (a live region would be noisy while typing).
+
+**Packaging.** Vite emits the worker as its own self-contained chunk
+(`dist/assets/filter.worker-*.js`), referenced with `new URL(…, import.meta.url)`, which host
+bundlers (Vite, webpack 5) follow. The library build now uses `base: './'`; with the default
+`/`, the worker URL pointed at the host's site root.
+
+**Measured in the demo** (`?rows=20000`, Chrome, dev server): the worker scans 20,000 rows in
+~17 ms on a first request, ~2 ms warm. But going from 20,000 shown rows to a few hundred blocks
+the main thread for ~1 s: that's React and the DOM removing ~19k `<tr>`, not filtering. Table
+virtualisation is the next bottleneck, and its own PR. (`?rows=N` in the demo repeats the 30
+projects to N rows, numbered, for this kind of check.)
+
+Not done, noted for later:
+
+- The bar doesn't yet flag a skipped filter (`Budget > abc`); the chip looks applied. Core could
+  export a validity check the bar uses at commit time.
+- A Worker that fails to load (e.g. a strict CSP) leaves `filtering` true forever. Needs an
+  `error` handler and, perhaps, an in-thread fallback.
+- When filters are cleared, the worker finishes the abandoned scan (wasted work off-thread, no
+  visible effect). A `cancel` message would stop it.
+
+## 2026-12-02 — Review: values sanitised as typed, dates by `yyyy-mm-dd hh:mm:ss`, 10k demo data (same branch)
+
+Revised on review. This replaces the previous entry's "Reading values" and the date column of its
+operator table.
+
+**One rule for what a value may hold, used on both sides.** Core's
+`sanitizeValue(type, operator, text)` keeps the characters that keep the value valid and silently
+drops the rest, one character at a time (so `marc` keeps `mar`, and `1.2.3` keeps `1.23`). The
+bar applies it in `updateDraft`, which every draft change goes through: typing, and changing a
+chip's column or operator (`Status: In progress` moved to `Budget` empties the value). The engine
+reads values through it too, so a saved filter means what it would have meant typed.
+`defaultFilters` left with no value are dropped. When a typed character is dropped, the input
+handler writes the clean text and puts the caret back where it was, rather than at the end. A
+letter typed in the operator step of a number column is ignored instead of starting the value.
+
+- **number**: an optional leading `-`, digits, at most one `.`. Commas and letters can't be typed
+  any more, so the old "strip separators" reading is gone; `~` matches the raw digits as before.
+- **date**: any part of `yyyy-mm-dd hh:mm:ss`, i.e. digits, `-`, `:` and space. The brief wrote
+  `hh-mm-ss`; I read it as the usual
+  `hh:mm:ss`, which is what cells are matched against (`-` can still be typed anywhere, but
+  `10-30` won't match a time). Or the
+  start of a month abbreviation (`m`, `ma`, `Mar`), case-insensitive, except with `>` / `<`
+  (months have no order across years).
+
+**Dates are matched as text, against the cell as `yyyy-mm-dd hh:mm:ss` in UTC** (UTC is how the
+table shows them). `new Date(input)` parsing, the calendar-day maths and the time-zone handling
+are gone. Any leading part of the format names a period, and for this format text order is time
+order, so each operator is one string comparison:
+
+| op  | value `2026-03`                                       | value `mar` (or `m`, `ma`) |
+| --- | ----------------------------------------------------- | -------------------------- |
+| `:` | starts with it: March 2026                            | that month, any year       |
+| `!` | removes March 2026                                    | removes that month         |
+| `>` | its first 7 chars sort after it: April 2026 on        | (not allowed)              |
+| `<` | sorts before it: up to Feb 2026                       | (not allowed)              |
+| `~` | contains it anywhere (`~03-10`: March 10th, any year) | that month                 |
+
+A month start matches every month it could be (`m` is March or May). `:` is a prefix, not a
+substring: `: 03-10` matches nothing; `~ 03-10` is the way to say it.
+
+**`~` on dates no longer matches the table's formatted text** (`Mar 10, 2025`), which depended
+on the locale. So the cell formatter went back to `react/Table/formatCell.ts`, and `locale` is
+gone from `useFilteredRows`, the worker protocol and `compileFilters`.
+
+**Known trap, not handled:** `/` and `.` aren't date separators, so `2027/03` becomes `202703`
+(and matches nothing). Mapping them to `-` would be a one-line change in `sanitizeValue`.
+
+**Demo data.** `?rows=N` is gone: it renamed and re-priced copies of the 30 rows, so filter
+results didn't line up with what one expected from the data. Replaced by a fixed dataset:
+
+- `scripts/generate-demo-data.ts` (Faker, run by Node's type stripping: `npm run demo:data`)
+  writes `demo/public/data-10k.json`. Seeded and with a fixed "today", so reruns give the same
+  file. Positional rows, one per line (1.7 MB), with the column ids up front; the loader checks
+  they match `demo/data.ts`.
+- Rows 1–30 are the hand-written ones. 31–190: 10 rows in each of 16 languages: Korean, Arabic,
+  Russian, Tagalog, Hebrew, Spanish, plus Japanese, Traditional Chinese, Georgian, Thai, Greek,
+  Armenian, Nepali (Devanagari), Dhivehi (Thaana, right-to-left), Persian and Vietnamese. Names,
+  cities and streets come from that locale only (no English fallback); project names are a
+  street (or the city, where Faker has no streets for the locale) plus a native word for
+  tower / bridge / school; country names are native. Faker has no Tagalog locale, so those 10
+  rows come from small hand-written lists. Emails stay ASCII (`site12@example.sa`).
+- The rest are from 24 Latin-script locales, with English country names, `first.last@example.tld`
+  emails (built by hand: Faker's transliteration produced `at8hlgan` for `Atılgan`) and project
+  names like `Maple Avenue Data Center`.
+- Columns are consistent with the status: planned and permitting projects start in the future,
+  have no inspection and mostly no cranes; completed ones finished in the past and spent
+  90–112% of budget; cranes grow with budget. A few percent of cells are empty, on purpose.
+- `?data=10k` fetches it. The 30 built-in rows show while it loads (they're the file's first 30),
+  the full set comes in through `startTransition`, and a footer says "Loading…", "N of M rows",
+  or that loading failed (keeping the 30 rows). `faker` is a dev dependency only.
+
+Verified in the browser on the 10k set: four chips (`Budget > 10000000`, `Start date: 2027-0`,
+`Start date ~ Jun`, `Project name ! harbor view tower`) give 847 rows, the same rows in the same
+order as an independent check written in the page against the raw JSON.

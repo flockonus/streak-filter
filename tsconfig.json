@@ -3,6 +3,7 @@
   "files": [],
   "references": [
     { "path": "./tsconfig.core.json" },
+    { "path": "./tsconfig.worker.json" },
     { "path": "./tsconfig.lib.json" },
     { "path": "./tsconfig.demo.json" },
     { "path": "./tsconfig.node.json" }

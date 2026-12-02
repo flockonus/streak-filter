@@ -34,8 +34,11 @@ export default defineConfig(({ command, mode }) => {
       },
     },
 
-    // Filtering will move off the main thread; workers are emitted as ES modules.
+    // Filtering runs in a Web Worker, emitted as an ES module.
     worker: { format: 'es' },
+    // The library references its worker as `new URL('./assets/…', import.meta.url)`, which the
+    // host's bundler follows. The default base (`/`) would point at the host's site root.
+    ...(isLibraryBuild && { base: './' }),
 
     build: isLibraryBuild
       ? {

@@ -8,3 +8,5 @@ export { FilterBar } from './react/FilterBar/FilterBar.js';
 export type { FilterBarProps } from './react/FilterBar/FilterBar.js';
 export { Table } from './react/Table/Table.js';
 export type { TableProps } from './react/Table/Table.js';
+export { useFilteredRows } from './react/useFilteredRows.js';
+export type { FilteredRows, UseFilteredRowsOptions } from './react/useFilteredRows.js';

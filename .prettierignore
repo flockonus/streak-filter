@@ -3,3 +3,4 @@ dist-demo
 coverage
 package-lock.json
 CLAUDE.md
+demo/public/data-*.json

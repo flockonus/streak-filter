@@ -47,6 +47,60 @@ function getOption(title: string): HTMLElement {
   return option;
 }
 
+describe('FilterBar — busy', () => {
+  it('shows a progress spinner while busy, and nothing otherwise', () => {
+    const { rerender } = render(<FilterBar columns={columns} />);
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    rerender(<FilterBar columns={columns} busy />);
+    expect(screen.getByRole('progressbar', { name: 'Filtering' })).toBeInTheDocument();
+  });
+});
+
+describe('FilterBar — values per column type', () => {
+  it('a number takes an optional -, digits and one period; the rest is dropped as typed', async () => {
+    const { user, input, applied } = setup();
+    await user.type(input, 'bud{Enter}>-1a,2.5.0x{Enter}');
+    expect(applied()).toEqual([{ columnId: 'budget', operator: '>', value: '-12.50' }]);
+  });
+
+  it('a letter typed at the operator step of a number column is dropped', async () => {
+    const { user, input, tail } = setup();
+    await user.type(input, 'bud{Enter}x');
+    expect(tail()).toHaveAccessibleName('Operator');
+  });
+
+  it('keeps the caret where a dropped character was typed', async () => {
+    const { user, input, tail } = setup();
+    await user.type(input, 'bud:1000');
+    await user.keyboard('{ArrowLeft}{ArrowLeft}x5');
+    expect(tail()).toHaveValue('10500');
+  });
+
+  it('a date takes parts of yyyy-mm-dd hh:mm:ss, or a month abbreviation', async () => {
+    const { user, input, applied } = setup();
+    await user.type(input, 'start:2026/03{Enter}start:March{Enter}start>mar2026{Enter}');
+    expect(applied()).toEqual([
+      { columnId: 'start', operator: ':', value: '202603' },
+      { columnId: 'start', operator: ':', value: 'Mar' },
+      { columnId: 'start', operator: '>', value: '2026' },
+    ]);
+  });
+
+  it('sanitises default filters the same way, dropping any left empty', () => {
+    render(
+      <FilterBar
+        columns={columns}
+        defaultFilters={[
+          { columnId: 'budget', operator: '>', value: '1,000' },
+          { columnId: 'budget', operator: '<', value: 'lots' },
+        ]}
+      />,
+    );
+    expect(chip('Budget more than 1000')).toBeInTheDocument();
+    expect(screen.getAllByRole('group')).toHaveLength(1);
+  });
+});
+
 describe('FilterBar — column autocomplete', () => {
   it('renders a search landmark and merges the host className', () => {
     render(<FilterBar columns={columns} className="host-class" />);
@@ -316,15 +370,25 @@ describe('FilterBar — chips', () => {
   });
 
   it('keeps operator and value when the column is changed', async () => {
-    const { user, applied } = setup([inProgress]);
+    const { user, applied } = setup([bigBudget]);
+    await user.click(screen.getByRole('button', { name: 'Budget' }));
+    const input = within(chip('Budget more than 1000')).getByRole('combobox', { name: 'Column' });
+
+    await user.clear(input);
+    await user.type(input, 'sta{ArrowDown}{Enter}{Enter}{Enter}'); // column, operator, value
+    expect(applied()).toEqual([{ ...bigBudget, columnId: 'start' }]);
+  });
+
+  it('drops what the new column type does not take from the value', async () => {
+    const { user } = setup([inProgress]);
     await user.click(screen.getByRole('button', { name: 'Status' }));
     const input = within(chip('Status equals In progress')).getByRole('combobox', {
       name: 'Column',
     });
 
     await user.clear(input);
-    await user.type(input, 'sta{ArrowDown}{Enter}{Enter}{Enter}'); // column, operator, value
-    expect(applied()).toEqual([{ ...inProgress, columnId: 'start' }]);
+    await user.type(input, 'bud{Enter}{Enter}'); // column, operator
+    expect(screen.getByRole('combobox', { name: 'Budget value' })).toHaveValue('');
   });
 
   it('reverts an edit on Escape', async () => {

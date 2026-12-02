@@ -3,7 +3,7 @@ import styles from './FilterBar.module.css';
 
 export interface FilterBarProps {
   /** Extra class on the root element — the escape hatch for host styling. */
-  className?: string;
+  className?: string | undefined;
 }
 
 /** Placeholder shell: the query-bar UI lands in a later PR. */

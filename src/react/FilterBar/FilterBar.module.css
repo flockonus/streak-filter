@@ -1,15 +1,14 @@
 @layer streak-filter {
+  /* Single text line + 0.2em padding: the bar costs as little vertical space as possible. */
   .root {
     composes: theme from '../../styles/theme.module.css';
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
-    min-height: 32px;
-    padding: 2px 6px;
+    padding: 0.2em 0.75em;
     background: var(--_bg);
-    border: 1px solid var(--_border);
-    border-radius: var(--_radius);
+    border-bottom: 1px solid var(--_border);
   }
 
   .root:focus-within {

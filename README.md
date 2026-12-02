@@ -6,11 +6,16 @@ row and column counts, packaged as an embeddable React component.
 ## Usage (host app)
 
 ```tsx
-import { FilterBar } from 'streak-filter';
+import { FilterBar, Table } from 'streak-filter';
+import type { Column, Row } from 'streak-filter/core';
 import 'streak-filter/style.css'; // once, anywhere in the app
 
-<FilterBar />;
+<FilterBar />
+<Table columns={columns} rows={rows} className={styles.fillRemainingHeight} />
 ```
+
+`Table`'s root is its scroll container: give it a height (or `flex: 1; min-height: 0`) from your
+layout.
 
 The framework-free engine is also exported on its own as `streak-filter/core` (e.g. to run
 filtering in a Web Worker).

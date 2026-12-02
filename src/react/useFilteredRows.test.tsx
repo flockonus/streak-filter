@@ -47,10 +47,16 @@ const rows: Row[] = Array.from({ length: 2500 }, (_, index) => ({
   values: { n: index },
 }));
 
-function Probe({ filters, sort = null }: { filters: Filter[]; sort?: Sort | null }) {
-  const result = useFilteredRows({ columns, rows, filters, sort });
+interface ProbeProps {
+  filters: Filter[];
+  sort?: Sort | null;
+  groupBy?: string | null;
+}
+
+function Probe({ filters, sort = null, groupBy = null }: ProbeProps) {
+  const result = useFilteredRows({ columns, rows, filters, sort, groupBy });
   return (
-    <output data-filtering={result.filtering}>
+    <output data-filtering={result.filtering} data-group={result.groupBy ?? ''}>
       {result.rows.length}:{result.rows.at(0)?.id}…{result.rows.at(-1)?.id}
     </output>
   );
@@ -123,6 +129,16 @@ describe('useFilteredRows', () => {
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent('3:r0…r2');
     });
+  });
+
+  it('groups in the Worker, and reports the grouping only once the rows have it', async () => {
+    const desc: Sort = { columnId: 'n', direction: 'desc' };
+    render(<Probe filters={[]} sort={desc} groupBy="n" />);
+    expect(screen.getByRole('status')).toHaveAttribute('data-group', '');
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveAttribute('data-group', 'n');
+    });
+    expect(FakeWorker.instances).toHaveLength(1);
   });
 
   it('terminates its Worker on unmount', async () => {

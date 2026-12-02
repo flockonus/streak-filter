@@ -1,0 +1,41 @@
+@layer streak-filter {
+  /* The same one-line look as the filter bar (whose root composes the theme), so the two lines
+     read as one control area. */
+  .root {
+    composes: theme from '../../styles/theme.module.css';
+    composes: root from '../FilterBar/FilterBar.module.css';
+  }
+
+  .label {
+    color: var(--_fg-muted);
+  }
+
+  /* The chip's column: reads as text, clicking it opens the list. */
+  .column {
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    white-space: pre;
+    cursor: pointer;
+    background: none;
+    border: 0;
+  }
+
+  /* Takes the rest of the line; anchors the suggestion list. */
+  .field {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 8em;
+  }
+
+  .input {
+    composes: input from '../FilterBar/FilterBar.module.css';
+    flex: 1;
+    field-sizing: fixed;
+  }
+
+  .announce {
+    composes: announce from '../FilterBar/FilterBar.module.css';
+  }
+}

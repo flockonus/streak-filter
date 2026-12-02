@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FilterBar, Table, useFilteredRows } from 'streak-filter';
+import { FilterBar, GroupBar, Table, useFilteredRows } from 'streak-filter';
 import type { Filter, Sort } from 'streak-filter/core';
 import styles from './App.module.css';
 import { columns } from './data';
@@ -9,17 +9,20 @@ export function App() {
   const data = useDemoRows();
   const [filters, setFilters] = useState<Filter[]>([]);
   const [sort, setSort] = useState<Sort | null>(null);
-  const visible = useFilteredRows({ columns, rows: data.rows, filters, sort });
+  const [groupBy, setGroupBy] = useState<string | null>(null);
+  const visible = useFilteredRows({ columns, rows: data.rows, filters, sort, groupBy });
 
   return (
     <main className={styles.page}>
       <div className={styles.panel}>
         <FilterBar columns={columns} onChange={setFilters} busy={visible.filtering} />
+        <GroupBar columns={columns} value={groupBy} onChange={setGroupBy} />
         <Table
           columns={columns}
           rows={visible.rows}
           sort={sort}
           onSortChange={setSort}
+          groupBy={visible.groupBy}
           className={styles.table}
         />
         <p className={styles.footer} aria-live="polite">

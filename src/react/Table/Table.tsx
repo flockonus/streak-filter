@@ -1,5 +1,12 @@
 import { memo, useMemo } from 'react';
-import { nextSort, type Column, type Row, type Sort } from '../../core/index.js';
+import {
+  cellKey,
+  nextSort,
+  type CellKey,
+  type Column,
+  type Row,
+  type Sort,
+} from '../../core/index.js';
 import { cx } from '../cx.js';
 import { createCellFormatter, type CellFormatter } from './formatCell.js';
 import styles from './Table.module.css';
@@ -20,6 +27,11 @@ export interface TableProps {
    * `rows` in the order given.
    */
   onSortChange?: ((sort: Sort | null) => void) | undefined;
+  /**
+   * Column id to group by: each run of rows with the same value gets a sub-header with that
+   * value and its row count. `rows` must already be grouped; pass `useFilteredRows().groupBy`.
+   */
+  groupBy?: string | null | undefined;
   /** Extra class on the root (the scroll container) — size it from the host layout. */
   className?: string | undefined;
 }
@@ -28,7 +40,15 @@ export interface TableProps {
  * Spreadsheet-like view. The root is the scroll container; the header row stays pinned while
  * rows scroll natively (both axes, so wide pipelines work).
  */
-export function Table({ columns, rows, locale, sort = null, onSortChange, className }: TableProps) {
+export function Table({
+  columns,
+  rows,
+  locale,
+  sort = null,
+  onSortChange,
+  groupBy = null,
+  className,
+}: TableProps) {
   const cells = useMemo(
     (): CellSpec[] =>
       columns.map((column) => ({
@@ -37,6 +57,11 @@ export function Table({ columns, rows, locale, sort = null, onSortChange, classN
         className: cx(styles.cell, column.type === 'number' && styles.numeric),
       })),
     [columns, locale],
+  );
+  const groupCell = cells.find(({ column }) => column.id === groupBy);
+  const groups = useMemo(
+    () => (groupCell ? groupRuns(rows, groupCell.column) : null),
+    [rows, groupCell],
   );
 
   return (
@@ -70,11 +95,29 @@ export function Table({ columns, rows, locale, sort = null, onSortChange, classN
             ))}
           </tr>
         </thead>
-        <tbody>
-          {rows.map((row) => (
-            <TableRow key={row.id} row={row} cells={cells} />
-          ))}
-        </tbody>
+        {groups && groupCell ? (
+          groups.map((group) => (
+            <tbody key={group.key}>
+              <tr>
+                <th scope="rowgroup" colSpan={cells.length} className={styles.group}>
+                  <GroupLabel
+                    text={groupCell.format(group.value)}
+                    count={group.rows.length.toLocaleString(locale)}
+                  />
+                </th>
+              </tr>
+              {group.rows.map((row) => (
+                <TableRow key={row.id} row={row} cells={cells} />
+              ))}
+            </tbody>
+          ))
+        ) : (
+          <tbody>
+            {rows.map((row) => (
+              <TableRow key={row.id} row={row} cells={cells} />
+            ))}
+          </tbody>
+        )}
       </table>
     </div>
   );
@@ -91,6 +134,51 @@ function HeaderLabel({ column }: { column: Column }) {
       <span className={styles.arrow} />
     </>
   );
+}
+
+/** The group of empty cells, styled like any other. */
+const EMPTY_GROUP = '((NONE))';
+
+function GroupLabel({ text, count }: { text: string | null; count: string }) {
+  return (
+    <span className={styles.groupLabel}>
+      {text ?? EMPTY_GROUP}
+      <span className={styles.groupCount}>{count}</span>
+    </span>
+  );
+}
+
+interface Group {
+  /** React key: the group's value as text. */
+  key: string;
+  /** The first row's cell, shown in the sub-header. */
+  value: Row['values'][string];
+  rows: Row[];
+}
+
+/**
+ * Splits `rows` into runs of equal `cellKey` (the engine's grouping rule). Rows come grouped
+ * from the Worker, so each value is one run; a repeated run still gets a unique key.
+ */
+function groupRuns(rows: readonly Row[], column: Column): Group[] {
+  const groups: Group[] = [];
+  const seen = new Map<string, number>();
+  let last: Group | undefined;
+  let lastKey: CellKey | null = null;
+  for (const row of rows) {
+    const value = row.values[column.id];
+    const key = cellKey(column, value);
+    if (!last || key !== lastKey) {
+      const text = key === null ? '' : `${typeof key}:${String(key)}`;
+      const repeat = seen.get(text) ?? 0;
+      seen.set(text, repeat + 1);
+      last = { key: repeat ? `${text}#${repeat}` : text, value, rows: [] };
+      lastKey = key;
+      groups.push(last);
+    }
+    last.rows.push(row);
+  }
+  return groups;
 }
 
 interface CellSpec {

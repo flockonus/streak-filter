@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CellValue, Column, ColumnType, Row } from '../types.js';
-import { sortOrder } from './order.js';
+import { cellKey, sortOrder } from './order.js';
 
 const column = (type: ColumnType): Column => ({ id: 'v', title: 'V', type });
 const rowsOf = (values: (CellValue | undefined)[]): Row[] =>
@@ -40,5 +40,21 @@ describe('sortOrder', () => {
     const values = [1, 2, 1, 2];
     expect(sorted('number', values, 'asc')).toEqual([0, 2, 1, 3]);
     expect(sorted('number', values, 'desc')).toEqual([1, 3, 0, 2]);
+  });
+
+  it('keeps ties in the order given by `within`', () => {
+    const rows = rowsOf(['b', 'a', 'b', null, 'a']);
+    const within = Uint32Array.from([4, 3, 2, 1, 0]); // natural order, reversed
+    expect([...sortOrder(rows, column('text'), 'asc', within)]).toEqual([4, 1, 2, 0, 3]);
+  });
+});
+
+describe('cellKey', () => {
+  it('is the value rows sort and group by, `null` when empty', () => {
+    expect(cellKey(column('text'), 'In progress')).toBe('In progress');
+    expect(cellKey(column('text'), '  ')).toBeNull();
+    expect(cellKey(column('number'), 3)).toBe(3);
+    expect(cellKey(column('number'), 'n/a')).toBeNull();
+    expect(cellKey(column('date'), undefined)).toBeNull();
   });
 });

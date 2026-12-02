@@ -68,4 +68,17 @@ describe('Table', () => {
     rerender(<Table columns={columns} rows={rows} sort={null} />);
     expect(ariaSort()).toEqual([null, null, null]);
   });
+
+  it('groups runs of equal values under a sub-header with the value and a count', () => {
+    const grouped: Row[] = [
+      { id: 'x', values: { name: 'A', budget: 5 } },
+      { id: 'y', values: { name: 'B', budget: 5 } },
+      { id: 'z', values: { name: 'C', budget: null } },
+    ];
+    render(<Table columns={columns} rows={grouped} groupBy="budget" locale="en-US" />);
+    const headers = screen.getAllByRole('rowheader').map((th) => th.textContent);
+    expect(headers).toEqual(['52', '((NONE))1']); // value, then count
+    const groups = screen.getAllByRole('rowgroup').slice(1); // after <thead>
+    expect(groups.map((group) => within(group).getAllByRole('row').length)).toEqual([3, 2]);
+  });
 });

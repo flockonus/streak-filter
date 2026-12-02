@@ -1,5 +1,6 @@
 dist
 dist-demo
+docs
 coverage
 package-lock.json
 CLAUDE.md

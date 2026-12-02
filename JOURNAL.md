@@ -371,3 +371,17 @@ Simplifications that fell out:
 
 Engine impact: none. A column still never holds two `>`, two `<`, two `$SET`, or `$NONE` plus
 anything else, so the combination rules stand.
+
+## 2026-12-02 — Public demo on GitHub Pages (branch `demo`)
+
+The demo is built on our machine and committed. GitHub doesn't build it, so there's no Actions
+workflow to maintain. Pages settings: **Deploy from a branch**, branch `demo`, folder `/docs`.
+
+- `npm run build:pages` runs the same demo build as `build:demo`, but writes to `docs/` instead of
+  `dist-demo/`. The output folder is the only difference.
+- The demo build uses `base: './'`. Asset URLs are relative, so the page works at
+  `/streak-filter/` with no repo name in the config. The library build keeps `/`.
+- `demo/public/.nojekyll` gets copied into `docs/`. It tells Pages to skip Jekyll, which would
+  hide any file whose name starts with `_`.
+- `docs/` is generated output, so ESLint and Prettier ignore it. It's committed only on `demo`. To
+  refresh the demo, rebase `demo`, run `npm run build:pages`, and commit `docs/`.

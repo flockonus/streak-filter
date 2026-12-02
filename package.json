@@ -26,6 +26,7 @@
     "dev": "vite",
     "build": "vite build && tsc -p tsconfig.build.json",
     "build:demo": "vite build --mode demo",
+    "build:pages": "vite build --mode demo --outDir ../docs",
     "preview:demo": "vite preview --mode demo",
     "typecheck": "tsc -b",
     "lint": "eslint . --max-warnings=0",

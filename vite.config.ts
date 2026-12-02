@@ -8,7 +8,7 @@ const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url))
  * One config, three jobs:
  *   `vite`                    → demo dev server (root: demo/)
  *   `vite build`              → the library (dist/: index.js, core.js, style.css)
- *   `vite build --mode demo`  → static demo site (dist-demo/)
+ *   `vite build --mode demo`  → static demo site (dist-demo/; `build:pages` → docs/)
  * plus the Vitest projects under `test`.
  */
 export default defineConfig(({ command, mode }) => {
@@ -61,6 +61,9 @@ export default defineConfig(({ command, mode }) => {
           outDir: fromRoot('./dist-demo'),
           emptyOutDir: true,
         },
+
+    // Relative asset URLs, so the static demo works from any sub-path (e.g. GitHub Pages).
+    base: isLibraryBuild ? '/' : './',
 
     test: {
       root: fromRoot('.'),

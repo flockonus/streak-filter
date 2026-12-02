@@ -6,7 +6,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'dist-demo', 'coverage', 'node_modules'] },
+  { ignores: ['dist', 'dist-demo', 'docs', 'coverage', 'node_modules'] },
 
   // Baseline: type-aware strict rules everywhere.
   js.configs.recommended,

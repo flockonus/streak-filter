@@ -73,6 +73,7 @@ Boundaries are enforced, not just conventions:
 | `npm run build`         | Library → `dist/` (`index.js`, `core.js`, `style.css`, types) |
 | `npm run check:package` | `publint` + `attw` (validates `exports` and type resolution)  |
 | `npm run build:demo`    | Static demo → `dist-demo/`                                    |
+| `npm run build:pages`   | Static demo → `docs/` (committed on `demo`, GitHub Pages)     |
 
 ## Toolchain notes
 

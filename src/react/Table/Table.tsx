@@ -9,10 +9,13 @@ export interface TableProps {
   rows: readonly Row[];
   /** BCP 47 locale for numbers and dates. Defaults to the browser's. */
   locale?: string | undefined;
-  /** The current sort, shown as ▼ / ▲ on its column. `null` / absent: natural order. */
+  /**
+   * The current sort, shown on its column: ▼ ascending (smallest first), ▲ descending.
+   * `null` / absent: natural order.
+   */
   sort?: Sort | null | undefined;
   /**
-   * Makes headers sortable: a click asks for the next sort (descending → ascending → none, one
+   * Makes headers sortable: a click asks for the next sort (ascending → descending → none, one
    * column at a time). Usually feeds `useFilteredRows`, which does the sorting; `Table` shows
    * `rows` in the order given.
    */
@@ -77,7 +80,7 @@ export function Table({ columns, rows, locale, sort = null, onSortChange, classN
   );
 }
 
-const ARIA_SORT = { desc: 'descending', asc: 'ascending' } as const;
+const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 
 /** Title over its type; the ▼ / ▲ is drawn by CSS from the header's `aria-sort`. */
 function HeaderLabel({ column }: { column: Column }) {

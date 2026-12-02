@@ -605,3 +605,11 @@ DOM, not sorting. Streaming makes it worse for a re-sort: the table goes 10k →
 rows, unmounting and remounting ~9k `<tr>`. Applying only the final batch (tried, not kept)
 settles in ~0.6 s; the long tasks remain (moving 10k keyed rows). Virtualising the table fixes
 both: only the visible rows render, and the first sorted batch is exactly what's visible.
+
+## 2026-12-02 — Sort cycle revised: ascending first, ▼ (same branch)
+
+Revised on review. This replaces "descending → ascending → none" above. The first click sorts
+**ascending** (smallest first) and shows **▼**; the second sorts descending and shows ▲; the
+third goes back to natural order. Clicking another column starts it at ascending. The glyph
+follows the reading direction of the values (they grow downwards), so ▼ means ascending here.
+Only `nextSort` and the two CSS rules changed; the Worker and `aria-sort` values are untouched.

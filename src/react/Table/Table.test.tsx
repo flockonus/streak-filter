@@ -49,13 +49,13 @@ describe('Table', () => {
 
   it('asks for the next sort when a header is clicked', async () => {
     const onSortChange = vi.fn<(sort: Sort | null) => void>();
-    const sort: Sort = { columnId: 'budget', direction: 'desc' };
+    const sort: Sort = { columnId: 'budget', direction: 'asc' };
     render(<Table columns={columns} rows={rows} sort={sort} onSortChange={onSortChange} />);
 
     await userEvent.click(screen.getByRole('button', { name: /Budget/ }));
-    expect(onSortChange).toHaveBeenLastCalledWith({ columnId: 'budget', direction: 'asc' });
+    expect(onSortChange).toHaveBeenLastCalledWith({ columnId: 'budget', direction: 'desc' });
     await userEvent.click(screen.getByRole('button', { name: /Project name/ }));
-    expect(onSortChange).toHaveBeenLastCalledWith({ columnId: 'name', direction: 'desc' });
+    expect(onSortChange).toHaveBeenLastCalledWith({ columnId: 'name', direction: 'asc' });
   });
 
   it('marks the sorted column with aria-sort', () => {

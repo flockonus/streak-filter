@@ -76,11 +76,12 @@
     visibility: hidden;
   }
 
-  [aria-sort='descending'] .arrow::before {
+  /* ▼ ascending (smallest first, the first click), ▲ descending. */
+  [aria-sort='ascending'] .arrow::before {
     visibility: visible;
   }
 
-  [aria-sort='ascending'] .arrow::before {
+  [aria-sort='descending'] .arrow::before {
     content: '▲' / '';
     visibility: visible;
   }

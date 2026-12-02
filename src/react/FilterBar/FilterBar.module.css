@@ -43,4 +43,14 @@
   .input::placeholder {
     color: var(--_fg-muted);
   }
+
+  /* Screen-reader only: announces the Backspace-to-remove step. */
+  .announce {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }

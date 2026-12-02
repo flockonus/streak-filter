@@ -117,9 +117,16 @@ describe('FilterBar — column autocomplete', () => {
     expect(screen.getByRole('combobox', { name: 'Operator' })).toHaveFocus();
   });
 
-  it('browses every column with ArrowDown on an empty input', async () => {
+  it('lists every column when the empty bar is clicked', async () => {
     const { user, input } = setup();
     await user.click(input);
+    expect(optionTitles()).toEqual(['Status', 'Start date', 'Budget']);
+  });
+
+  it('lists every column with ArrowDown on an empty input (keyboard focus)', async () => {
+    const { user } = setup();
+    await user.tab();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     await user.keyboard('{ArrowDown}');
     expect(optionTitles()).toEqual(['Status', 'Start date', 'Budget']);
   });
@@ -337,11 +344,26 @@ describe('FilterBar — chips', () => {
     expect(applied()).toEqual([bigBudget]);
   });
 
-  it('removes the chip before the caret on Backspace', async () => {
-    const { user, input, applied } = setup([inProgress, bigBudget]);
+  it('selects the chip before the caret on Backspace, and removes it on a second one', async () => {
+    const { user, input, onChange, applied } = setup([inProgress, bigBudget]);
     await user.click(input);
     await user.keyboard('{Backspace}');
+    expect(chip('Budget more than 1000')).toHaveAttribute('data-selected');
+    expect(
+      screen.getByText('Press Backspace again to remove Budget more than 1000'),
+    ).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.keyboard('{Backspace}');
     expect(applied()).toEqual([inProgress]);
+  });
+
+  it('deselects the chip on any other key', async () => {
+    const { user, input, onChange } = setup([inProgress]);
+    await user.click(input);
+    await user.keyboard('{Backspace}{Escape}{Backspace}');
+    expect(chip('Status equals In progress')).toHaveAttribute('data-selected');
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('moves into the previous chip with ← and back out with →', async () => {
@@ -357,6 +379,18 @@ describe('FilterBar — chips', () => {
     await user.keyboard('{ArrowRight}');
     expect(tail()).toHaveFocus();
     expect(applied()).toEqual([inProgress]);
+  });
+});
+
+describe('FilterBar — operators (cont.)', () => {
+  it('starts the value with any other character, under the default :', async () => {
+    const { user, input, tail, applied } = setup();
+    await user.type(input, 'bud{Enter}{ArrowDown}5');
+    expect(tail()).toHaveAccessibleName('Budget value');
+    expect(tail()).toHaveValue('5');
+
+    await user.keyboard('00{Enter}');
+    expect(applied()).toEqual([{ columnId: 'budget', operator: ':', value: '500' }]);
   });
 });
 

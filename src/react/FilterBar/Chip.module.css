@@ -16,6 +16,12 @@
     border: 1px dashed var(--_accent);
   }
 
+  /* Selected by Backspace, about to be removed. */
+  .root[data-selected] {
+    background: color-mix(in srgb, var(--_accent) 16%, var(--_bg));
+    border-color: var(--_accent);
+  }
+
   .remove {
     margin-inline-start: 0.2em;
     padding: 0 0.25em;

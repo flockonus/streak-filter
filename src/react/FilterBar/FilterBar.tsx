@@ -54,6 +54,7 @@ export interface FilterBarProps {
 }
 
 type Target = 'tail' | 'edit';
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 const NO_OPERATORS: readonly FilterOperator[] = [];
 type Caret = number | 'end';
 
@@ -68,6 +69,8 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
   const [state, setState] = useState(() => initialState(columns, defaultFilters));
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  /** A chip selected by Backspace; the next Backspace removes it (key, not index: stable). */
+  const [armedKey, setArmedKey] = useState<number | null>(null);
 
   const draft = activeDraft(state);
   const target: Target = state.edit ? 'edit' : 'tail';
@@ -123,6 +126,7 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     if (next === state) return;
     const landed = activeDraft(next);
     setState(next);
+    setArmedKey(null);
     setOpen(landed.part === 'operator');
     setActive(operatorIndex(next));
     pendingCaret.current = { target: next.edit ? 'edit' : 'tail', at };
@@ -134,6 +138,8 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     const { selectionStart, selectionEnd, value } = event.currentTarget;
     const atStart = selectionStart === 0 && selectionEnd === 0;
     const atEnd = selectionStart === value.length && selectionEnd === value.length;
+    // Any key but Backspace (or a bare modifier) deselects a chip selected for removal.
+    if (event.key !== 'Backspace' && !MODIFIER_KEYS.has(event.key)) setArmedKey(null);
 
     if (event.key === 'Escape') {
       if (listVisible) setOpen(false);
@@ -196,11 +202,13 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
       // Tab only stays in the bar when there is a column to accept.
       if (acceptHighlightedColumn()) event.preventDefault();
     } else if (event.key === 'Backspace' && atStart) {
-      // Backspacing into the chip before the draft removes it.
+      // Backspacing into the chip before the draft selects it; a second Backspace removes it.
       const previous = chipBeforeDraft(state);
-      if (previous < 0) return;
+      const chip = state.chips[previous];
+      if (!chip) return;
       event.preventDefault();
-      apply(removeChip(state, previous), 0);
+      if (armedKey === chip.key) apply(removeChip(state, previous), 0);
+      else setArmedKey(chip.key);
     }
   }
 
@@ -258,6 +266,7 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
     // Mid-composition (IME), text is provisional: store it, interpret nothing.
     const composing = event.nativeEvent instanceof InputEvent && event.nativeEvent.isComposing;
     const typed = composing ? null : insertedChar(currentText(draft), text);
+    setArmedKey(null);
 
     if (draft.part === 'column') {
       // An operator typed after a column name settles both (`budget>`); it never becomes part
@@ -275,6 +284,10 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
         acceptOperator(typed);
       } else if (typed === ' ') {
         acceptHighlightedOperator();
+      } else if (typed && !isFilterOperator(typed)) {
+        // Anything else starts the value, under the default operator: `status` `d` → `Status: d`.
+        const next = updateDraft(state, { operator: ':', value: typed + draft.value });
+        apply(goToPart(next, 'value'), 1);
       }
     } else {
       setState(updateDraft(state, { value: text }));
@@ -283,6 +296,7 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
 
   function onInputBlur(event: FocusEvent<HTMLInputElement>) {
     setOpen(false);
+    setArmedKey(null);
     // When focus leaves the bar (not just moves between its inputs), settle any chip edit.
     // Deferred: a transition may be remounting the input, and refocuses it right after.
     const root = rootRef.current;
@@ -342,6 +356,8 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
       />
     ));
 
+  const armedChip = state.chips.find((chip) => chip.key === armedKey);
+
   return (
     <div
       ref={rootRef}
@@ -356,6 +372,7 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
             key={chip.key}
             label={describe(edited ?? chip)}
             editing={edited !== null}
+            selected={chip.key === armedKey}
             onRemove={() => {
               apply(removeChip(state, index));
             }}
@@ -409,6 +426,12 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
                   // Clicking into the tail leaves the chip being edited.
                   if (state.edit) setState(closeEdit(state));
                 }}
+                onClick={() => {
+                  // A click on the column part shows the columns (all of them when empty).
+                  if (state.tail.part !== 'column') return;
+                  setOpen(true);
+                  setActive(0);
+                }}
               />
               {target === 'tail' && suggestions}
             </>
@@ -417,6 +440,9 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
             apply(goToPart(closeEdit(state), part), caret);
           }}
         />
+      </span>
+      <span className={styles.announce} aria-live="polite">
+        {armedChip && `Press Backspace again to remove ${describe(armedChip)}`}
       </span>
     </div>
   );

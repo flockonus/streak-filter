@@ -284,3 +284,21 @@ it. Both are surprising side effects of typing, so it's simply not offered.
 
 Duplicate chips (`Status: Done` twice) are allowed. They're harmless under OR and not worth a rule
 yet.
+
+## 2026-12-02 — Review tweaks: operator fallthrough, safer Backspace, click to browse (same branch)
+
+**Operator step: any other character starts the value.** Typing something that isn't an operator
+(or Space) while the operator list is open sets the operator to `:` (the default, not whatever is
+highlighted) and puts the character into the value: `status` Enter `P` gives `Status: P…`. When
+editing a chip, the character goes in front of the existing value, as if typed right after the
+operator. An operator the column can't take (`>` on text) is still ignored rather than becoming
+value text. Multi-character pastes into the operator step are ignored.
+
+**Backspace removes a chip in two steps.** The first Backspace at the start of the input selects
+the chip before it (tinted fill, accent border, `data-selected`). The second removes it. Any other
+key, typing, clicking, or leaving the bar deselects it. A polite live region tells screen-reader
+users "Press Backspace again to remove …". The selection is tracked by chip key, not index, so it
+can't point at the wrong chip after a change. × still removes in one click: it's explicit.
+
+**Clicking the column input opens the column list** (every column when empty). Keyboard focus
+(Tab) doesn't, so tabbing through a page doesn't pop a list open. ↓ opens it from there.

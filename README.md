@@ -39,12 +39,20 @@ read the same way by the engine, via `sanitizeValue` in `streak-filter/core`):
 - **number**: an optional leading `-`, digits, one `.` at most.
 - **date**: any part of `yyyy-mm-dd hh:mm:ss` (UTC, as the table shows dates), or a month
   abbreviation (`mar`, case-insensitive; not with `>` / `<`). `: 2026-03` is March 2026,
-  `> 2026` is 2027 onwards, `~ 03-10` is March 10th of any year, `: mar` is March of any year.
+  `> 2026` is after `2026-01-01` (left-out parts take their first value), `~ 03-10` is March
+  10th of any year, `: mar` is March of any year.
 
 Empty cells match only `$NONE`.
 
 `Table`'s root is its scroll container: give it a height (or `flex: 1; min-height: 0`) from your
 layout.
+
+`StageBar` shows a dropdown column's options as a run of arrows, each with its number of rows:
+`<StageBar column={statusColumn} rows={visible.rows} />`. Give it the filtered rows and the
+counts follow the filters. Colours come from the set's `colors` (`{ [option]: cssColor }`, which
+also colour the table's pills); pick ones that carry white text. With `onSelect`, stages are
+buttons; feed it to the bar so a click shows only that stage, replacing the column's other
+filters: `filterBar.current?.addFilter({ columnId, operator: ':', value }, { replace: true })`.
 
 The demo starts with 30 hand-written rows and downloads `demo/public/data-10k.json` in the
 background; the buttons under the table add or remove 1,000 of its rows at a time. The file holds
@@ -61,6 +69,8 @@ Set any `--sf-*` custom property on an ancestor, typically mapping your design-s
   --sf-radius: var(--ds-radius-sm);
 }
 ```
+
+The table's chips have their own: `--sf-chip-bg` (dates) and `--sf-chip-email-bg` (emails).
 
 All component styles live in the `streak-filter` cascade layer, so any unlayered host CSS
 overrides them without specificity fights. Stable hooks for overrides: the `className` prop and

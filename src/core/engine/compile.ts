@@ -116,10 +116,10 @@ function numberTest(operator: ValueOperator, query: string): CellTest | null {
 
 /**
  * Against the cell as `yyyy-mm-dd hh:mm:ss` (UTC, as the table shows dates), so any part of it
- * names a period: `: 2026` is that year, `: 2026-03` that month, `> 2026-03` from April on.
- * Prefixes compare as text, which for this format is time order. `~` finds any part
- * (`~03-10`: March 10th, any year). A month name (`mar`, or the start of one) matches that
- * month of any year.
+ * names a period: `: 2026` is that year, `: 2026-03` that month. `>` and `<` compare with the
+ * moment the period starts: `> 2026` is `> 2026-01-01 00:00:00`, `< 2026-03` is before March.
+ * This format compares as text in time order. `~` finds any part (`~03-10`: March 10th, any
+ * year). A month name (`mar`, or the start of one) matches that month of any year.
  */
 function dateTest(operator: ValueOperator, query: string): CellTest {
   if (/^[a-z]/.test(query)) {
@@ -133,14 +133,31 @@ function dateTest(operator: ValueOperator, query: string): CellTest {
       return (cell) => head(cell) === query;
     case '~':
       return (cell) => isoOf(cell)?.includes(query) ?? false;
-    case '>':
-      return (cell) => (head(cell) ?? '') > query;
-    case '<':
+    case '>': {
+      const start = periodStart(query);
+      return (cell) => (isoOf(cell) ?? '') > start;
+    }
+    case '<': {
+      const start = periodStart(query);
       return (cell) => {
-        const start = head(cell);
-        return start !== null && start < query;
+        const iso = isoOf(cell);
+        return iso !== null && iso < start;
       };
+    }
   }
+}
+
+/** The first moment of every period, as `isoOf` writes it. */
+const EPOCH_START = '0000-01-01 00:00:00';
+
+/**
+ * The first moment of the period a typed date names: the parts left out take their first value
+ * (`2026` → `2026-01-01 00:00:00`), and the digits a part is missing are 0s (`2026-1` → October).
+ */
+function periodStart(query: string): string {
+  const rest = EPOCH_START.slice(query.length);
+  const missing = /\d$/.test(query) ? rest.search(/\D|$/) : 0;
+  return query + '0'.repeat(missing) + rest.slice(missing);
 }
 
 /** `1741564800000` → `2025-03-10 00:00:00`; `null` for anything that isn't a valid date. */

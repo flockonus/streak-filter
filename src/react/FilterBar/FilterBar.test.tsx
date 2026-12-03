@@ -3,7 +3,7 @@ import { createRef } from 'react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { Column, Filter } from '../../core/index.js';
-import { FilterBar, type FilterBarHandle } from './FilterBar.js';
+import { FilterBar, type AddFilterOptions, type FilterBarHandle } from './FilterBar.js';
 
 const columns: Column[] = [
   { id: 'status', title: 'Status', type: 'text' },
@@ -162,7 +162,7 @@ describe('FilterBar — column autocomplete', () => {
   it('lets Tab leave the bar when there is no column to accept', async () => {
     const { user, input } = setup();
     await user.type(input, 'zzz{Tab}');
-    // On to the next stop: ℹ️, the bar's last.
+    // On to the next stop: ⓘ, the bar's last.
     expect(screen.getByRole('button', { name: 'Filter help' })).toHaveFocus();
   });
 
@@ -622,9 +622,9 @@ describe('FilterBar — addFilter (from outside the bar)', () => {
         onChange={onChange}
       />,
     );
-    const add = (filter: Filter) => {
+    const add = (filter: Filter, options?: AddFilterOptions) => {
       act(() => {
-        handle.current?.addFilter(filter);
+        handle.current?.addFilter(filter, options);
       });
     };
     return { add, applied: () => onChange.mock.lastCall?.[0] };
@@ -654,11 +654,33 @@ describe('FilterBar — addFilter (from outside the bar)', () => {
       expect(applied()).toEqual([{ columnId: 'status', operator: ':', value: 'Done' }]);
     });
   });
+
+  it('with replace, knocks out every other filter on its column first', () => {
+    const { add, applied } = setupWithHandle([
+      inProgress,
+      bigBudget,
+      { columnId: 'status', operator: '~', value: 'hold' },
+    ]);
+    add({ ...inProgress, value: 'Done' }, { replace: true });
+    expect(applied()).toEqual([bigBudget, { ...inProgress, value: 'Done' }]);
+    const groups = screen.getAllByRole('group', { hidden: true });
+    expect(groups.map((g) => g.hasAttribute('data-leaving'))).toEqual([true, false, true, false]);
+  });
+
+  it('with replace, keeps the filter if the bar has it, and drops the rest', () => {
+    const { add, applied } = setupWithHandle([inProgress]);
+    add(inProgress, { replace: true });
+    expect(applied()).toBeUndefined(); // already the column's only filter
+
+    add({ columnId: 'status', operator: '!', value: 'Done' });
+    add(inProgress, { replace: true });
+    expect(applied()).toEqual([inProgress]);
+  });
 });
 
 describe('FilterBar help', () => {
-  // Focus going back to ℹ️ on close is the browser's job (checked there; happy-dom doesn't).
-  it('opens a cheat sheet from ℹ️ as a modal, closed by its ✕', async () => {
+  // Focus going back to ⓘ on close is the browser's job (checked there; happy-dom doesn't).
+  it('opens a cheat sheet from ⓘ as a modal, closed by its ✕', async () => {
     const { user } = setup();
     const help = screen.getByRole('button', { name: 'Filter help' });
     await user.click(help);
@@ -670,7 +692,7 @@ describe('FilterBar help', () => {
     expect(sheet).not.toHaveAttribute('open');
   });
 
-  it('leaves ℹ️ out with help={false}', () => {
+  it('leaves ⓘ out with help={false}', () => {
     render(<FilterBar columns={columns} help={false} />);
     expect(screen.queryByRole('button', { name: 'Filter help' })).not.toBeInTheDocument();
   });

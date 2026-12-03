@@ -117,12 +117,21 @@ describe('compileFilters', () => {
       expect(run(['start', ':', '2025-04'])).toEqual([]);
     });
 
-    it('> < compare periods: after it ends, before it starts', () => {
-      expect(run(['start', '>', '2025'])).toEqual(['b']);
+    it('> < compare with the moment a period starts: > 2025 is > 2025-01-01', () => {
+      expect(run(['start', '>', '2025'])).toEqual(['a', 'b']);
+      expect(run(['start', '>', '2025-03'])).toEqual(['a', 'b']);
       expect(run(['start', '>', '2025-03-09'])).toEqual(['a', 'b']);
-      expect(run(['start', '>', '2025-03-10'])).toEqual(['b']);
+      expect(run(['start', '>', '2025-03-10'])).toEqual(['b']); // a is that day's first moment
+      expect(run(['start', '>', '2026'])).toEqual(['b']);
       expect(run(['start', '<', '2027-01'])).toEqual(['a']);
+      expect(run(['start', '<', '2027'])).toEqual(['a']);
       expect(run(['start', '<', '2025-03-10'])).toEqual([]);
+    });
+
+    it('> < complete a part typed only in part with 0s', () => {
+      expect(run(['start', '>', '2025-1'])).toEqual(['b']); // October 2025 on
+      expect(run(['start', '<', '2025-03-1'])).toEqual([]); // before March 10
+      expect(run(['start', '>', '2025-'])).toEqual(['a', 'b']);
     });
 
     it('~ finds any part', () => {

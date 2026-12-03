@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   groupRows,
   groupsOnPage,
@@ -13,7 +13,7 @@ import {
 import { cx } from '../cx.js';
 import { createCellFormatter } from './formatCell.js';
 import styles from './Table.module.css';
-import { TableRow, type CellActions, type CellSpec } from './TableRow.js';
+import { cellContent, TableRow, type CellActions, type CellSpec } from './TableRow.js';
 import { useOpenCell } from './useOpenCell.js';
 
 export interface TableProps {
@@ -238,7 +238,7 @@ export function Table({
                   className={cx(styles.group, !group.collapsed && styles.stuck)}
                 >
                   <GroupHeader
-                    text={groupCell.format(group.value ?? null)}
+                    value={groupValue(groupCell, group.value)}
                     count={group.rows.length.toLocaleString(locale)}
                     continued={continued}
                     collapsed={group.collapsed}
@@ -284,10 +284,16 @@ function HeaderLabel({ column }: { column: Column }) {
 /** The group of empty cells, styled like any other. */
 const EMPTY_GROUP = '((NONE))';
 
+/** A group header's value, shown as its cells show it. */
+function groupValue({ column, format }: CellSpec, value: RowGroup['value']): ReactNode {
+  const text = format(value ?? null);
+  return text === null ? EMPTY_GROUP : cellContent(column, text);
+}
+
 const NONE_COLLAPSED: readonly string[] = [];
 
 interface GroupHeaderProps {
-  text: string | null;
+  value: ReactNode;
   /** The group's full size, on every page it spans. */
   count: string;
   /** The group started on an earlier page. */
@@ -297,11 +303,11 @@ interface GroupHeaderProps {
   onToggle: (() => void) | undefined;
 }
 
-function GroupHeader({ text, count, continued, collapsed, onToggle }: GroupHeaderProps) {
+function GroupHeader({ value, count, continued, collapsed, onToggle }: GroupHeaderProps) {
   const label = (
     <span className={styles.groupLabel}>
       {onToggle && <span className={styles.groupArrow} />}
-      {text ?? EMPTY_GROUP}
+      {value}
       <span className={styles.groupCount}>
         {count}
         {continued && ' · continued'}

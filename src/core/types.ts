@@ -18,6 +18,12 @@ export interface DropdownSet {
   name: string;
   /** The values a cell may hold, in the order they're offered. */
   options: readonly string[];
+  /**
+   * A colour per option, keyed by option: any CSS colour, so a host can pass its design-system
+   * tokens (`var(--ds-orange)`). Presentation only: the engine ignores it. Options without one
+   * show in a neutral tone.
+   */
+  colors?: Readonly<Partial<Record<string, string>>>;
 }
 
 interface ColumnBase {
@@ -30,6 +36,9 @@ interface ColumnBase {
 /** A column. A dropdown carries its set; its cells hold one of the set's options (as text). */
 export type Column = ColumnBase &
   ({ type: Exclude<ColumnType, 'dropdown'> } | { type: 'dropdown'; set: DropdownSet });
+
+/** A dropdown column, with its set. */
+export type DropdownColumn = Extract<Column, { type: 'dropdown' }>;
 
 /**
  * A single cell. `null` (or a missing key) is an empty cell.

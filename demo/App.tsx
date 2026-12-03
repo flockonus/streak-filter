@@ -3,6 +3,7 @@ import {
   FilterBar,
   GroupBar,
   Pager,
+  StageBar,
   Table,
   useFilteredRows,
   type FilterBarHandle,
@@ -10,7 +11,7 @@ import {
 import { groupRows, type Filter, type Sort } from 'streak-filter/core';
 import styles from './App.module.css';
 import { DataControls } from './DataControls';
-import { columns, rows as handWritten } from './data';
+import { columns, rows as handWritten, statusColumn } from './data';
 import { onTableRender, settled, startInteraction } from './perfLog';
 import { useDemoDataset } from './useDemoDataset';
 
@@ -26,7 +27,7 @@ export function App() {
     [count, dataset.rows],
   );
   const [filters, setFilters] = useState<Filter[]>([]);
-  /** A cell's ➕ adds its filter through the bar, so it shows as a chip like a typed one. */
+  /** A cell's ➕ and a stage add their filter through the bar, so it shows as a chip like a typed one. */
   const filterBar = useRef<FilterBarHandle>(null);
   const [sort, setSort] = useState<Sort | null>(null);
   const [groupBy, setGroupBy] = useState<string | null>(null);
@@ -93,6 +94,16 @@ export function App() {
           busy={visible.filtering}
         />
         <GroupBar columns={columns} value={groupBy} onChange={changeGroupBy} />
+        <StageBar
+          column={statusColumn}
+          rows={visible.rows}
+          onSelect={(option) =>
+            filterBar.current?.addFilter(
+              { columnId: statusColumn.id, operator: ':', value: option },
+              { replace: true },
+            )
+          }
+        />
         <Profiler id="table" onRender={onTableRender}>
           <Table
             columns={columns}

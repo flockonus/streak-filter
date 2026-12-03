@@ -1,7 +1,8 @@
-import { memo, useId, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { memo, useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { Column, DropdownSet, Row } from '../../core/index.js';
 import { cx } from '../cx.js';
 import { MailIcon } from '../icons/MailIcon.js';
+import { toneStyle } from '../tone.js';
 import type { CellFormatter } from './formatCell.js';
 import styles from './Table.module.css';
 
@@ -52,7 +53,7 @@ export const TableRow = memo(function TableRow({ row, cells, openColumn, actions
             data-opens-empty={isDropdown ? '' : undefined}
             className={cx(className, isOpen && styles.open)}
           >
-            {text}
+            {text !== null && cellContent(column, text)}
             {isOpen && isDropdown && (
               <DropdownCell
                 value={text}
@@ -77,6 +78,33 @@ export const TableRow = memo(function TableRow({ row, cells, openColumn, actions
     </tr>
   );
 });
+
+/**
+ * A cell's text as shown: dates and emails as chips (an email's with ✉ before it), a dropdown's
+ * value as a pill in its option's colour. Plain text otherwise. Also used by group headers.
+ */
+export function cellContent(column: Column, text: string): ReactNode {
+  switch (column.type) {
+    case 'date':
+      return <span className={styles.chip}>{text}</span>;
+    case 'email':
+      return (
+        <span className={cx(styles.chip, styles.emailChip)}>
+          <MailIcon />
+          <span className={styles.chipText}>{text}</span>
+        </span>
+      );
+    case 'dropdown':
+      return (
+        <span className={cx(styles.chip, styles.pill)} style={toneStyle(column.set, text)}>
+          {text}
+        </span>
+      );
+    case 'text':
+    case 'number':
+      return text;
+  }
+}
 
 interface ExpandedCellProps {
   text: string;

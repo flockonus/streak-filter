@@ -4,7 +4,7 @@
     composes: theme from '../../styles/theme.module.css';
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: baseline;
     gap: 4px;
     padding: 0.2em 0.75em;
     background: var(--_bg);
@@ -15,7 +15,42 @@
     border-color: var(--_accent);
   }
 
-  .placeholder {
+  /* The new filter being typed after the last chip; takes the rest of the line. */
+  .tail {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    min-width: 8em;
+  }
+
+  /* The bar is the visual field; the input itself is chromeless and as wide as its text. */
+  .input {
+    min-width: 1ch;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    field-sizing: content;
+    background: transparent;
+    border: 0;
+    outline: 0;
+  }
+
+  [data-grow] > .input {
+    flex: 1;
+    field-sizing: fixed;
+  }
+
+  .input::placeholder {
     color: var(--_fg-muted);
+  }
+
+  /* Screen-reader only: announces the Backspace-to-remove step. */
+  .announce {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

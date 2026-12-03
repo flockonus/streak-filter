@@ -2,7 +2,7 @@
 
 Replace **Pipeline View Filters** that we have in Streak (theoretical exercise) - consider this a proof of concept, or engineering spike.
 
-**rows**: In practice can have hundreds of thousands of rows (referred to as box), where a mock project will have ~10 rows - we must design with efficiency in mind.
+**rows**: In practice can have thousands of rows (referred to as box), where a mock project will have ~10 rows - we must design with efficiency in mind.
 **columns**: Often has amount of large number of columns
 
 Current filter: Filter by criteria (all | any) combination of reasonable operators; Sort by; group by; The PoC will be simpler in this sense.
@@ -23,7 +23,7 @@ Current filter: Filter by criteria (all | any) combination of reasonable operato
     2. Consider: where we’ll be bringing this into has a mature project that has a design system in place, it should be reasonable to incorporate it in.
 2. Use Typescript + React - single page is sufficient for housing the project, but it should be exported as a component that can be easily useded by others
 3. Delivery:
-    1. Consider **GitHub stacked PRs** for logical division, with particular focus on what deserves reviewer attention the most.
+    1. **Stacked PRs** for logical division, with particular focus on what deserves reviewer attention the most. Keep readability.
 
 # Development directions
 

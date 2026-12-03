@@ -6,7 +6,7 @@ export function App() {
   return (
     <main className={styles.page}>
       <div className={styles.panel}>
-        <FilterBar />
+        <FilterBar columns={columns} />
         <Table columns={columns} rows={rows} className={styles.table} />
       </div>
     </main>

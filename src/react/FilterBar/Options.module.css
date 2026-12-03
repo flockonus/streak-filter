@@ -1,0 +1,15 @@
+@layer streak-filter {
+  .mark {
+    font-weight: 600;
+    color: var(--_accent);
+    background: none;
+  }
+
+  /* Fixed slot so the labels line up (wide enough for `$NONE`). */
+  .symbol {
+    display: inline-block;
+    min-width: 3.6em;
+    font-weight: 600;
+    color: var(--_accent);
+  }
+}

@@ -10,9 +10,19 @@ import { FilterBar, Table } from 'streak-filter';
 import type { Column, Row } from 'streak-filter/core';
 import 'streak-filter/style.css'; // once, anywhere in the app
 
-<FilterBar />
+<FilterBar columns={columns} defaultFilters={saved} onChange={(filters) => applyFilters(filters)} />
 <Table columns={columns} rows={rows} className={styles.fillRemainingHeight} />
 ```
+
+Each chip is a `Filter` (`{ columnId, operator, value }`). `onChange` receives the filters to
+apply; a chip being edited is left out until it's committed.
+
+How filters combine: on one column, `:` equals and `~` contains are OR'd; `>` and `<` (one of each
+at most, numbers and dates only) bound a range; `$SET` requires a value; `!` not equal removes
+matching rows in a final pass. `$NONE` (alias `$NULL`) requires an empty cell and is the column's
+only filter. `$SET` / `$NONE` carry an empty `value`. Different columns are AND'd. Nothing is
+blocked while typing: a new chip replaces the ones it conflicts with on its column (a second `>`,
+`<`, `$SET`, or anything against `$NONE`).
 
 `Table`'s root is its scroll container: give it a height (or `flex: 1; min-height: 0`) from your
 layout.

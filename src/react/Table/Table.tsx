@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import type { Column, Row } from '../../core/index.js';
 import { cx } from '../cx.js';
-import { createCellFormatter } from './formatCell.js';
+import { createCellFormatter, type CellFormatter } from './formatCell.js';
 import styles from './Table.module.css';
 
 export interface TableProps {
@@ -19,7 +19,7 @@ export interface TableProps {
  */
 export function Table({ columns, rows, locale, className }: TableProps) {
   const cells = useMemo(
-    () =>
+    (): CellSpec[] =>
       columns.map((column) => ({
         column,
         format: createCellFormatter(column, locale),
@@ -42,16 +42,29 @@ export function Table({ columns, rows, locale, className }: TableProps) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.id}>
-              {cells.map(({ column, format, className }) => (
-                <td key={column.id} className={className}>
-                  {format(row.values[column.id])}
-                </td>
-              ))}
-            </tr>
+            <TableRow key={row.id} row={row} cells={cells} />
           ))}
         </tbody>
       </table>
     </div>
   );
 }
+
+interface CellSpec {
+  column: Column;
+  format: CellFormatter;
+  className: string;
+}
+
+/** Memoised: when filter results stream in, only the appended rows render. */
+const TableRow = memo(function TableRow({ row, cells }: { row: Row; cells: readonly CellSpec[] }) {
+  return (
+    <tr>
+      {cells.map(({ column, format, className }) => (
+        <td key={column.id} className={className}>
+          {format(row.values[column.id])}
+        </td>
+      ))}
+    </tr>
+  );
+});

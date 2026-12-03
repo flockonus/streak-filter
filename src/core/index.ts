@@ -18,5 +18,11 @@ export {
   takesValue,
 } from './filter.js';
 export type { Filter, FilterOperator } from './filter.js';
+export { compileFilters } from './engine/compile.js';
+export type { RowTest } from './engine/compile.js';
+export { createFilterHost } from './engine/host.js';
+export { sanitizeValue } from './engine/operand.js';
+export type { FilterBatch, ToFilterWorker } from './engine/host.js';
+export { SCAN_CHUNK, scanRows } from './engine/scan.js';
 export { createColumnSearch } from './search/columnSearch.js';
 export type { ColumnMatch } from './search/columnSearch.js';

@@ -6,13 +6,21 @@ row and column counts, packaged as an embeddable React component.
 ## Usage (host app)
 
 ```tsx
-import { FilterBar, Table } from 'streak-filter';
-import type { Column, Row } from 'streak-filter/core';
+import { FilterBar, Table, useFilteredRows } from 'streak-filter';
+import type { Column, Filter, Row } from 'streak-filter/core';
 import 'streak-filter/style.css'; // once, anywhere in the app
 
-<FilterBar columns={columns} defaultFilters={saved} onChange={(filters) => applyFilters(filters)} />
-<Table columns={columns} rows={rows} className={styles.fillRemainingHeight} />
+const [filters, setFilters] = useState<Filter[]>([]);
+const visible = useFilteredRows({ columns, rows, filters }); // filters in a Web Worker
+
+<FilterBar columns={columns} onChange={setFilters} busy={visible.filtering} />
+<Table columns={columns} rows={visible.rows} className={styles.fillRemainingHeight} />
 ```
+
+`useFilteredRows` sends the rows to a Worker once, then only the filters on each change; matches
+stream back every 1,000 rows scanned and the list grows until `filtering` turns false. `busy`
+shows a spinner at the end of the bar. To filter elsewhere (a server), `compileFilters` and
+`scanRows` from `streak-filter/core` are the same engine.
 
 Each chip is a `Filter` (`{ columnId, operator, value }`). `onChange` receives the filters to
 apply; a chip being edited is left out until it's committed.
@@ -24,11 +32,23 @@ only filter. `$SET` / `$NONE` carry an empty `value`. Different columns are AND'
 blocked while typing: a new chip replaces the ones it conflicts with on its column (a second `>`,
 `<`, `$SET`, or anything against `$NONE`).
 
+Values only take what their column type can use; anything else is dropped as it's typed (and
+read the same way by the engine, via `sanitizeValue` in `streak-filter/core`):
+
+- **text**: anything; compared lowercased, `~` is a substring match.
+- **number**: an optional leading `-`, digits, one `.` at most.
+- **date**: any part of `yyyy-mm-dd hh:mm:ss` (UTC, as the table shows dates), or a month
+  abbreviation (`mar`, case-insensitive; not with `>` / `<`). `: 2026-03` is March 2026,
+  `> 2026` is 2027 onwards, `~ 03-10` is March 10th of any year, `: mar` is March of any year.
+
+Empty cells match only `$NONE`.
+
 `Table`'s root is its scroll container: give it a height (or `flex: 1; min-height: 0`) from your
 layout.
 
-The framework-free engine is also exported on its own as `streak-filter/core` (e.g. to run
-filtering in a Web Worker).
+The demo shows 30 hand-written rows. `?data=10k` loads `demo/public/data-10k.json`: those 30,
+10 rows in each of 16 languages and writing systems, then Faker rows up to 10,000. Regenerate
+it with `npm run demo:data` (seeded, so the output is stable).
 
 ### Theming
 
@@ -50,14 +70,18 @@ overrides them without specificity fights. Stable hooks for overrides: the `clas
 | Path         | What                                                                   |
 | ------------ | ---------------------------------------------------------------------- |
 | `src/core`   | Filter engine. Plain TS: no React, no CSS, no DOM. Worker/server-safe. |
+| `src/worker` | Web Worker entry: binds the core engine to the Worker's messages.      |
 | `src/react`  | Hooks and components.                                                  |
 | `src/styles` | Theme contract (`--sf-*` → private `--_*` variables).                  |
 | `demo/`      | Demo page. Not shipped. Imports only via `streak-filter`, like a host. |
+| `scripts/`   | Dev scripts run by Node (`.ts`, type stripping).                       |
 
 Boundaries are enforced, not just conventions:
 
-- `tsconfig.core.json` type-checks `src/core` **without the DOM lib**.
-- ESLint forbids React/CSS/UI imports in `src/core`, and deep imports from `demo/` into `src/`.
+- `tsconfig.core.json` type-checks `src/core` **without the DOM lib**; `tsconfig.worker.json`
+  gives `src/worker` the WebWorker lib, still no DOM.
+- ESLint forbids React/CSS/UI imports in `src/core` and `src/worker`, and deep imports from
+  `demo/` into `src/`.
 - Shipped code uses `NodeNext` resolution, so emitted `.d.ts` files work for both bundler and
   `nodenext` consumers (verified by `attw`).
 
@@ -73,6 +97,7 @@ Boundaries are enforced, not just conventions:
 | `npm run build`         | Library → `dist/` (`index.js`, `core.js`, `style.css`, types) |
 | `npm run check:package` | `publint` + `attw` (validates `exports` and type resolution)  |
 | `npm run build:demo`    | Static demo → `dist-demo/`                                    |
+| `npm run demo:data`     | Regenerates the demo's 10k-row dataset (Faker, seeded)        |
 
 ## Toolchain notes
 

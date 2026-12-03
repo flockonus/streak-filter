@@ -1,0 +1,12 @@
+{
+  // The Web Worker entry: core plus the WebWorker globals (postMessage, MessageChannel), no DOM.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "WebWorker"],
+    // Shipped code: see tsconfig.core.json.
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.worker.tsbuildinfo"
+  },
+  "include": ["src/worker"]
+}

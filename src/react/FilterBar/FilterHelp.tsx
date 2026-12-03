@@ -109,7 +109,7 @@ export function FilterHelp() {
               <dl className={styles.table}>
                 <Term code=": 2026">that year</Term>
                 <Term code=": 2026-03">that month</Term>
-                <Term code="> 2026-03">April 2026 on</Term>
+                <Term code="> 2026-03">after Mar 1, 2026</Term>
                 <Term code=": mar">March, any year</Term>
                 <Term code="~ 03-10">Mar 10, any year</Term>
               </dl>

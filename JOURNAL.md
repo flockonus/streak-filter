@@ -1016,3 +1016,18 @@ with a new option, `{ replace: true }`.
 **Not done:** counts are of the filtered rows, so once a stage is picked, every other stage
 reads 0. Faceted counts (each stage counted with every filter except those on its own column)
 would keep the others informative; that needs a second filter pass in the Worker.
+
+## 2026-12-03 — Fix: `>` on a partial date
+
+`> 2025` matched only 2026 onwards: `>` compared the cell's leading part (`2025`) with the
+query, so it meant "after the whole period". It should read as `> 2025-01-01`.
+
+- `>` and `<` now compare the whole cell with the moment the typed period starts: left-out parts
+  take their first value (`2025` → `2025-01-01 00:00:00`, `2025-03` → `2025-03-01 00:00:00`).
+  `<` already worked this way; the two now share `periodStart`.
+- A part typed only in part is completed with 0s, its smallest completion: `2025-1` → October,
+  `2025-03-1` → the 10th. A value still being typed reads as the earliest date it could become.
+- Days stored at UTC midnight are their own period start, so `> 2025-03-10` still leaves the
+  10th out, and `> 2025-01-01` and `> 2025` agree.
+- `:` / `!` / `~` are unchanged: they still take the typed part as a period.
+- The help sheet's example now reads `> 2026-03` "after Mar 1, 2026".

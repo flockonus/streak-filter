@@ -39,7 +39,8 @@ read the same way by the engine, via `sanitizeValue` in `streak-filter/core`):
 - **number**: an optional leading `-`, digits, one `.` at most.
 - **date**: any part of `yyyy-mm-dd hh:mm:ss` (UTC, as the table shows dates), or a month
   abbreviation (`mar`, case-insensitive; not with `>` / `<`). `: 2026-03` is March 2026,
-  `> 2026` is 2027 onwards, `~ 03-10` is March 10th of any year, `: mar` is March of any year.
+  `> 2026` is after `2026-01-01` (left-out parts take their first value), `~ 03-10` is March
+  10th of any year, `: mar` is March of any year.
 
 Empty cells match only `$NONE`.
 

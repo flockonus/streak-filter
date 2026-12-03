@@ -183,6 +183,47 @@ export function commit(state: BarState): BarState {
   };
 }
 
+/**
+ * A finished filter from outside the bar (a table cell's ➕), placed as if typed and committed:
+ * after the chips, leaving the draft being typed alone. It knocks out what it conflicts with,
+ * and, for `:`, a `!` on the same value (together they'd match nothing). Adding a filter the bar
+ * already has (same column, operator and value, any case) changes nothing.
+ *
+ * With `replace` (a stage picked in `StageBar`), every other filter on its column is knocked out
+ * first, so the new one is the column's only filter; one the bar already has stays as it is.
+ */
+export function addFilter(
+  state: BarState,
+  column: Column,
+  operator: FilterOperator,
+  value: string,
+  replace = false,
+): BarState {
+  const draft = { ...emptyDraft, column, query: column.title, operator, value };
+  const placed = toChip(draft, state.nextKey);
+  if (!placed) return state;
+  const onColumn = (chip: Chip) => !chip.leaving && chip.column.id === column.id;
+  const same = (chip: Chip, op: FilterOperator) =>
+    onColumn(chip) &&
+    chip.operator === op &&
+    chip.value.toLowerCase() === placed.value.toLowerCase();
+  const kept = state.chips.find((chip) => same(chip, operator));
+  if (replace) {
+    const others = state.chips.filter((chip) => onColumn(chip) && chip !== kept);
+    if (kept && others.length === 0) return state;
+    const chips = state.chips.map((chip) =>
+      others.includes(chip) ? { ...chip, leaving: true as const } : chip,
+    );
+    if (kept) return { ...state, chips };
+    return { ...state, chips: [...chips, placed], nextKey: state.nextKey + 1 };
+  }
+  if (kept) return state;
+  const chips = knockOut([...state.chips, placed], placed).map((chip) =>
+    operator === ':' && same(chip, '!') ? { ...chip, leaving: true as const } : chip,
+  );
+  return { ...state, chips, nextKey: state.nextKey + 1 };
+}
+
 /** Escape: an edited chip reverts; the tail is cleared. */
 export function cancel(state: BarState): BarState {
   return state.edit ? { ...state, edit: null } : { ...state, tail: emptyDraft };

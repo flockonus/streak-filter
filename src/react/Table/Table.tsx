@@ -1,15 +1,20 @@
-import { memo, useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
-  cellKey,
+  groupRows,
+  groupsOnPage,
   nextSort,
-  type CellKey,
+  pageRange,
   type Column,
+  type Filter,
   type Row,
+  type RowGroup,
   type Sort,
 } from '../../core/index.js';
 import { cx } from '../cx.js';
-import { createCellFormatter, type CellFormatter } from './formatCell.js';
+import { createCellFormatter } from './formatCell.js';
 import styles from './Table.module.css';
+import { cellContent, TableRow, type CellActions, type CellSpec } from './TableRow.js';
+import { useOpenCell } from './useOpenCell.js';
 
 export interface TableProps {
   columns: readonly Column[];
@@ -32,6 +37,31 @@ export interface TableProps {
    * value and its row count. `rows` must already be grouped; pass `useFilteredRows().groupBy`.
    */
   groupBy?: string | null | undefined;
+  /**
+   * Rows per page. Only that many rows are drawn, which keeps sorting, grouping and streaming
+   * results cheap on large pipelines. Absent: every row is drawn. Pair with `Pager`.
+   */
+  pageSize?: number | undefined;
+  /** The page shown, 0-based; past the last page shows the last page. Defaults to 0. */
+  page?: number | undefined;
+  /**
+   * Asked for when the table moves to another page itself: a group collapsed from a later page
+   * ("continued") folds back to the page it starts on, and the table follows it there.
+   */
+  onPageChange?: ((page: number) => void) | undefined;
+  /**
+   * Ids of the collapsed groups (`groupId` from core, i.e. by value, so they stay collapsed
+   * through new filters and sorts). A collapsed group shows its header only, and its rows don't
+   * count towards pages: give `Pager` `groupRows(…).shown` as its total.
+   */
+  collapsedGroups?: readonly string[] | undefined;
+  /** Makes group headers toggles: a click collapses or expands that group. */
+  onCollapsedGroupsChange?: ((ids: readonly string[]) => void) | undefined;
+  /**
+   * Adds ➕ to an open text or dropdown cell: asks for an "equals" filter on its value. Usually feeds
+   * `FilterBar`'s `addFilter`, so the filter shows as a chip like a typed one.
+   */
+  onAddFilter?: ((filter: Filter) => void) | undefined;
   /** Extra class on the root (the scroll container) — size it from the host layout. */
   className?: string | undefined;
 }
@@ -39,6 +69,16 @@ export interface TableProps {
 /**
  * Spreadsheet-like view. The root is the scroll container; the header row stays pinned while
  * rows scroll natively (both axes, so wide pipelines work).
+ *
+ * With `pageSize`, only the rows of `page` are drawn. Groups are still worked out over all of
+ * `rows`, so a group's count is its full size, and a group cut by a page break shows its header
+ * again, marked "continued", at the top of the next page.
+ *
+ * Group headers of expanded groups stick under the column headers while their rows scroll by.
+ *
+ * Columns have fixed widths by type (`--sf-column-width-*`); what doesn't fit ends in "…".
+ * Clicking a cell opens its whole value over it (one at a time), with ➕ to filter by it. A
+ * dropdown cell opens its set's options instead, its value marked, even when empty.
  */
 export function Table({
   columns,
@@ -47,6 +87,12 @@ export function Table({
   sort = null,
   onSortChange,
   groupBy = null,
+  pageSize,
+  page = 0,
+  onPageChange,
+  collapsedGroups = NONE_COLLAPSED,
+  onCollapsedGroupsChange,
+  onAddFilter,
   className,
 }: TableProps) {
   const cells = useMemo(
@@ -59,15 +105,101 @@ export function Table({
     [columns, locale],
   );
   const groupCell = cells.find(({ column }) => column.id === groupBy);
-  const groups = useMemo(
-    () => (groupCell ? groupRuns(rows, groupCell.column) : null),
-    [rows, groupCell],
+  const grouped = useMemo(
+    () => (groupCell ? groupRows(rows, groupCell.column, collapsedGroups) : null),
+    [rows, groupCell, collapsedGroups],
+  );
+  const shown = grouped ? grouped.shown : rows.length;
+  const range = pageSize ? pageRange(page, pageSize, shown) : null;
+  const { start, end } = range ?? { start: 0, end: shown };
+
+  const root = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLTableSectionElement>(null);
+
+  const { open, close } = useOpenCell(root);
+  // The latest `onAddFilter`, behind one stable function, so rows needn't re-render for it.
+  const addFilterRef = useRef(onAddFilter);
+  useLayoutEffect(() => {
+    addFilterRef.current = onAddFilter;
+  });
+  const canAddFilter = onAddFilter !== undefined;
+  const actions = useMemo(
+    (): CellActions => ({
+      close,
+      addFilter: canAddFilter
+        ? (columnId, value) => addFilterRef.current?.({ columnId, operator: ':', value })
+        : undefined,
+    }),
+    [close, canAddFilter],
+  );
+  const row = (each: Row) => (
+    <TableRow
+      key={each.id}
+      row={each}
+      cells={cells}
+      openColumn={open?.rowId === each.id ? open.columnId : undefined}
+      actions={actions}
+    />
   );
 
+  // A new page starts at its top, as a new document would.
+  useLayoutEffect(() => {
+    if (root.current) root.current.scrollTop = 0;
+  }, [start]);
+
+  // Group headers stick right under the column headers, whose height depends on fonts and on
+  // the host's styles: measure it.
+  useLayoutEffect(() => {
+    const box = root.current;
+    const thead = head.current;
+    if (!box || !thead || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      box.style.setProperty('--_head-height', `${thead.offsetHeight}px`);
+    });
+    observer.observe(thead);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  // After a toggle, keep its header in view: collapsing a long group would otherwise leave you
+  // far below it, among the next groups.
+  const reveal = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const key = reveal.current;
+    reveal.current = null;
+    if (key === null || !root.current || !head.current) return;
+    const header = [...root.current.querySelectorAll<HTMLElement>('[data-group]')].find(
+      (element) => element.dataset.group === key,
+    );
+    if (header) showUnder(root.current, head.current, header);
+  });
+
+  function toggle(group: RowGroup) {
+    if (!onCollapsedGroupsChange) return;
+    onCollapsedGroupsChange(
+      group.collapsed
+        ? collapsedGroups.filter((id) => id !== group.id)
+        : [...collapsedGroups, group.id],
+    );
+    // Only the rows after a header come and go, so it keeps its place among the shown rows. A
+    // header clicked as "continued" is on a later page than that place: follow it back.
+    if (pageSize && range) {
+      const target = Math.floor(group.start / pageSize);
+      if (target !== range.page) onPageChange?.(target);
+    }
+    reveal.current = group.key;
+  }
+
   return (
-    <div className={cx(styles.root, className)}>
+    <div ref={root} className={cx(styles.root, className)}>
       <table className={styles.table}>
-        <thead>
+        <colgroup>
+          {cells.map(({ column }) => (
+            <col key={column.id} className={styles[column.type]} />
+          ))}
+        </colgroup>
+        <thead ref={head}>
           <tr>
             {cells.map(({ column, className }) => (
               <th
@@ -95,28 +227,36 @@ export function Table({
             ))}
           </tr>
         </thead>
-        {groups && groupCell ? (
-          groups.map((group) => (
+        {grouped && groupCell ? (
+          groupsOnPage(grouped, start, end).map(({ group, rows: onPage, continued }) => (
             <tbody key={group.key}>
               <tr>
-                <th scope="rowgroup" colSpan={cells.length} className={styles.group}>
-                  <GroupLabel
-                    text={groupCell.format(group.value)}
+                <th
+                  scope="rowgroup"
+                  colSpan={cells.length}
+                  data-group={group.key}
+                  className={cx(styles.group, !group.collapsed && styles.stuck)}
+                >
+                  <GroupHeader
+                    value={groupValue(groupCell, group.value)}
                     count={group.rows.length.toLocaleString(locale)}
+                    continued={continued}
+                    collapsed={group.collapsed}
+                    onToggle={
+                      onCollapsedGroupsChange
+                        ? () => {
+                            toggle(group);
+                          }
+                        : undefined
+                    }
                   />
                 </th>
               </tr>
-              {group.rows.map((row) => (
-                <TableRow key={row.id} row={row} cells={cells} />
-              ))}
+              {onPage.map(row)}
             </tbody>
           ))
         ) : (
-          <tbody>
-            {rows.map((row) => (
-              <TableRow key={row.id} row={row} cells={cells} />
-            ))}
-          </tbody>
+          <tbody>{rows.slice(start, end).map(row)}</tbody>
         )}
       </table>
     </div>
@@ -125,12 +265,17 @@ export function Table({
 
 const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 
-/** Title over its type; the ▼ / ▲ is drawn by CSS from the header's `aria-sort`. */
+/**
+ * Title over its type (a dropdown's with its set: `dropdown: construction-status`); the ▼ / ▲ is
+ * drawn by CSS from the header's `aria-sort`.
+ */
 function HeaderLabel({ column }: { column: Column }) {
   return (
     <>
       <span className={styles.title}>{column.title}</span>{' '}
-      <span className={styles.type}>{column.type}</span>
+      <span className={styles.type}>
+        {column.type === 'dropdown' ? `dropdown: ${column.set.name}` : column.type}
+      </span>
       <span className={styles.arrow} />
     </>
   );
@@ -139,63 +284,54 @@ function HeaderLabel({ column }: { column: Column }) {
 /** The group of empty cells, styled like any other. */
 const EMPTY_GROUP = '((NONE))';
 
-function GroupLabel({ text, count }: { text: string | null; count: string }) {
-  return (
+/** A group header's value, shown as its cells show it. */
+function groupValue({ column, format }: CellSpec, value: RowGroup['value']): ReactNode {
+  const text = format(value ?? null);
+  return text === null ? EMPTY_GROUP : cellContent(column, text);
+}
+
+const NONE_COLLAPSED: readonly string[] = [];
+
+interface GroupHeaderProps {
+  value: ReactNode;
+  /** The group's full size, on every page it spans. */
+  count: string;
+  /** The group started on an earlier page. */
+  continued: boolean;
+  collapsed: boolean;
+  /** Makes the header a toggle; ▷ expanded, ▶ collapsed (drawn by CSS from `aria-expanded`). */
+  onToggle: (() => void) | undefined;
+}
+
+function GroupHeader({ value, count, continued, collapsed, onToggle }: GroupHeaderProps) {
+  const label = (
     <span className={styles.groupLabel}>
-      {text ?? EMPTY_GROUP}
-      <span className={styles.groupCount}>{count}</span>
+      {onToggle && <span className={styles.groupArrow} />}
+      {value}
+      <span className={styles.groupCount}>
+        {count}
+        {continued && ' · continued'}
+      </span>
     </span>
   );
-}
-
-interface Group {
-  /** React key: the group's value as text. */
-  key: string;
-  /** The first row's cell, shown in the sub-header. */
-  value: Row['values'][string];
-  rows: Row[];
-}
-
-/**
- * Splits `rows` into runs of equal `cellKey` (the engine's grouping rule). Rows come grouped
- * from the Worker, so each value is one run; a repeated run still gets a unique key.
- */
-function groupRuns(rows: readonly Row[], column: Column): Group[] {
-  const groups: Group[] = [];
-  const seen = new Map<string, number>();
-  let last: Group | undefined;
-  let lastKey: CellKey | null = null;
-  for (const row of rows) {
-    const value = row.values[column.id];
-    const key = cellKey(column, value);
-    if (!last || key !== lastKey) {
-      const text = key === null ? '' : `${typeof key}:${String(key)}`;
-      const repeat = seen.get(text) ?? 0;
-      seen.set(text, repeat + 1);
-      last = { key: repeat ? `${text}#${repeat}` : text, value, rows: [] };
-      lastKey = key;
-      groups.push(last);
-    }
-    last.rows.push(row);
-  }
-  return groups;
-}
-
-interface CellSpec {
-  column: Column;
-  format: CellFormatter;
-  className: string;
-}
-
-/** Memoised: when filter results stream in, only the appended rows render. */
-const TableRow = memo(function TableRow({ row, cells }: { row: Row; cells: readonly CellSpec[] }) {
+  if (!onToggle) return <div className={styles.groupRow}>{label}</div>;
   return (
-    <tr>
-      {cells.map(({ column, format, className }) => (
-        <td key={column.id} className={className}>
-          {format(row.values[column.id])}
-        </td>
-      ))}
-    </tr>
+    <button
+      type="button"
+      aria-expanded={!collapsed}
+      className={cx(styles.groupRow, styles.groupToggle)}
+      onClick={onToggle}
+    >
+      {label}
+    </button>
   );
-});
+}
+
+/** Scrolls `root` so `row` sits right under the column headers, unless it's in view already. */
+function showUnder(root: HTMLElement, head: HTMLElement, row: HTMLElement) {
+  const top = row.getBoundingClientRect().top;
+  // Not `head`'s own box: the <thead> scrolls away, only its cells stick.
+  const line = root.getBoundingClientRect().top + head.offsetHeight;
+  const lowest = root.getBoundingClientRect().bottom - row.offsetHeight;
+  if (top < line || top > lowest) root.scrollTop += top - line;
+}

@@ -1,0 +1,69 @@
+@layer streak-filter {
+  .root {
+    composes: theme from '../../styles/theme.module.css';
+    display: inline-flex;
+    gap: 0.5em;
+    align-items: center;
+  }
+
+  /* Sized by the widest text (`.sizer`), so the arrows never move under the pointer; digits are
+     tabular, so any number of the same length takes the same room. */
+  .range {
+    display: inline-grid;
+    font-size: 1.1em;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--_fg);
+  }
+
+  .sizer,
+  .text {
+    grid-area: 1 / 1;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .sizer {
+    visibility: hidden;
+  }
+
+  /* Square, bordered buttons, so they read as buttons rather than stray arrows. */
+  .button {
+    display: inline-grid;
+    place-items: center;
+    width: 1.75em;
+    height: 1.75em;
+    padding: 0;
+    font: inherit;
+    font-size: 1.4em;
+    line-height: 1;
+    color: var(--_fg);
+    cursor: pointer;
+    background: var(--_bg);
+    border: 1px solid var(--_border);
+    border-radius: var(--_radius);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  }
+
+  .button:hover {
+    background: var(--_bg-muted);
+    border-color: var(--_fg-muted);
+  }
+
+  .button:active {
+    box-shadow: none;
+  }
+
+  .button:focus-visible {
+    outline: 2px solid var(--_accent);
+    outline-offset: 2px;
+  }
+
+  .button[aria-disabled='true'] {
+    color: var(--_border);
+    cursor: default;
+    background: var(--_bg-muted);
+    border-color: var(--_border);
+    box-shadow: none;
+  }
+}

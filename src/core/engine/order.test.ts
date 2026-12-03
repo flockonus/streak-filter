@@ -2,15 +2,17 @@ import { describe, expect, it } from 'vitest';
 import type { CellValue, Column, ColumnType, Row } from '../types.js';
 import { cellKey, sortOrder } from './order.js';
 
-const column = (type: ColumnType): Column => ({ id: 'v', title: 'V', type });
+const column = (type: Exclude<ColumnType, 'dropdown'>): Column => ({ id: 'v', title: 'V', type });
 const rowsOf = (values: (CellValue | undefined)[]): Row[] =>
   values.map((value, index) => ({
     id: String(index),
     values: value === undefined ? {} : { v: value },
   }));
-const sorted = (type: ColumnType, values: (CellValue | undefined)[], direction: 'asc' | 'desc') => [
-  ...sortOrder(rowsOf(values), column(type), direction),
-];
+const sorted = (
+  type: Exclude<ColumnType, 'dropdown'>,
+  values: (CellValue | undefined)[],
+  direction: 'asc' | 'desc',
+) => [...sortOrder(rowsOf(values), column(type), direction)];
 
 describe('sortOrder', () => {
   it('sorts numbers by value, both ways', () => {
@@ -40,6 +42,14 @@ describe('sortOrder', () => {
     const values = [1, 2, 1, 2];
     expect(sorted('number', values, 'asc')).toEqual([0, 2, 1, 3]);
     expect(sorted('number', values, 'desc')).toEqual([1, 3, 0, 2]);
+  });
+
+  it("sorts a dropdown in its set's order, values not in the set after, by locale", () => {
+    const set = { name: 'stage', options: ['Planning', 'In progress', 'Completed'] };
+    const stage: Column = { id: 'v', title: 'V', type: 'dropdown', set };
+    const rows = rowsOf(['Completed', 'zzz', null, 'Planning', 'Abandoned', 'In progress']);
+    expect([...sortOrder(rows, stage, 'asc')]).toEqual([3, 5, 0, 4, 1, 2]);
+    expect([...sortOrder(rows, stage, 'desc')]).toEqual([1, 4, 0, 5, 3, 2]);
   });
 
   it('keeps ties in the order given by `within`', () => {

@@ -8,7 +8,7 @@
  */
 export const CORE_API_VERSION = 0;
 
-export type { CellValue, Column, ColumnType, Row } from './types.js';
+export type { CellValue, Column, ColumnType, DropdownColumn, DropdownSet, Row } from './types.js';
 export {
   conflicts,
   FILTER_OPERATORS,
@@ -20,6 +20,11 @@ export {
 export type { Filter, FilterOperator } from './filter.js';
 export { nextSort } from './sort.js';
 export type { Sort, SortDirection } from './sort.js';
+export { pageRange } from './page.js';
+export { groupId, groupRows, groupsOnPage } from './groups.js';
+export type { GroupedRows, GroupSlice, RowGroup } from './groups.js';
+export { countOptions } from './stages.js';
+export type { PageRange } from './page.js';
 export { compileFilters } from './engine/compile.js';
 export type { RowTest } from './engine/compile.js';
 export { createFilterHost } from './engine/host.js';

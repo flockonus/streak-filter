@@ -2,6 +2,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -10,6 +11,7 @@ import {
   type FocusEvent,
   type InputHTMLAttributes,
   type KeyboardEvent,
+  type Ref,
 } from 'react';
 import {
   createColumnSearch,
@@ -23,6 +25,7 @@ import { cx } from '../cx.js';
 import {
   acceptColumn,
   activeDraft,
+  addFilter,
   appliedFilters,
   cancel,
   chipBeforeDraft,
@@ -39,6 +42,7 @@ import {
   type Draft,
 } from './barState.js';
 import { Chip } from './Chip.js';
+import { FilterHelp } from './FilterHelp.js';
 import { ChipParts, describe } from './ChipParts.js';
 import { Listbox, optionId } from './Listbox.js';
 import { ColumnOption, OperatorOption } from './Options.js';
@@ -53,8 +57,29 @@ export interface FilterBarProps {
   onChange?: ((filters: Filter[]) => void) | undefined;
   /** Shows a spinner at the end of the bar while results load (`useFilteredRows().filtering`). */
   busy?: boolean | undefined;
+  /** Shows ⓘ at the end of the bar, opening a cheat sheet of the filter syntax. Default: true. */
+  help?: boolean | undefined;
   /** Extra class on the root element — the escape hatch for host styling. */
   className?: string | undefined;
+  /** For adding filters from elsewhere, e.g. `Table`'s `onAddFilter`. */
+  ref?: Ref<FilterBarHandle> | undefined;
+}
+
+export interface FilterBarHandle {
+  /**
+   * Adds a finished chip, as if typed: it knocks out filters it conflicts with (and, for `:`, a
+   * `!` on the same value), then `onChange` reports the new filters. A filter the bar already
+   * has, or one on an unknown column, changes nothing.
+   *
+   * `replace`: knock out every other filter on the filter's column first, so it's the column's
+   * only one (`StageBar` picks a stage this way). If the bar has it already, it stays.
+   */
+  addFilter: (filter: Filter, options?: AddFilterOptions) => void;
+}
+
+export interface AddFilterOptions {
+  /** Knock out every other filter on the same column. Default: false. */
+  replace?: boolean | undefined;
 }
 
 type Target = 'tail' | 'edit';
@@ -70,12 +95,25 @@ export function FilterBar({
   defaultFilters = [],
   onChange,
   busy = false,
+  help = true,
   className,
+  ref,
 }: FilterBarProps) {
   const listId = useId();
+  const tailId = useId();
   const search = useMemo(() => createColumnSearch(columns), [columns]);
 
   const [state, setState] = useState(() => initialState(columns, defaultFilters));
+  useImperativeHandle(
+    ref,
+    () => ({
+      addFilter({ columnId, operator, value }, { replace = false } = {}) {
+        const column = columns.find((each) => each.id === columnId);
+        if (column) setState((current) => addFilter(current, column, operator, value, replace));
+      },
+    }),
+    [columns],
+  );
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   /** A chip selected by Backspace; the next Backspace removes it (key, not index: stable). */
@@ -415,6 +453,10 @@ export function FilterBar({
       aria-label="Filter boxes"
       className={cx(styles.root, className)}
     >
+      {/* Names the line once chips have replaced the placeholder; a click starts a new filter. */}
+      <label htmlFor={tailId} className={styles.label}>
+        Filter
+      </label>
       {state.chips.map((chip, index) => {
         const edited = state.edit?.index === index ? state.edit.draft : null;
         return (
@@ -472,6 +514,7 @@ export function FilterBar({
             <>
               <input
                 ref={tailInput}
+                id={tailId}
                 {...inputProps(state.tail, 'tail')}
                 onChange={onInputChange}
                 onKeyDown={onKeyDown}
@@ -495,10 +538,8 @@ export function FilterBar({
           }}
         />
       </span>
-      {/* The slot is always there, so the spinner coming and going never moves the input. */}
-      <span className={styles.status}>
-        {busy && <span role="progressbar" aria-label="Filtering" className={styles.spinner} />}
-      </span>
+      {busy && <span role="progressbar" aria-label="Filtering" className={styles.spinner} />}
+      {help && <FilterHelp />}
       <span className={styles.announce} aria-live="polite">
         {armedChip && `Press Backspace again to remove ${describe(armedChip)}`}
       </span>
@@ -534,5 +575,5 @@ function inputLabel(draft: Draft): string {
 function placeholder(draft: Draft, which: Target, chipCount: number): string {
   if (draft.part === 'value') return 'value';
   if (draft.part === 'operator' || which === 'edit') return '';
-  return chipCount ? 'Add filter…' : 'Filter by column…';
+  return chipCount ? 'Add filter…' : 'Choose a column…';
 }

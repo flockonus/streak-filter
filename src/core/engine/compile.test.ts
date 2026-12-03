@@ -60,6 +60,32 @@ describe('compileFilters', () => {
     });
   });
 
+  describe('dropdown', () => {
+    it('filters its value as text: : ~ ! $NONE, not > <', () => {
+      const set = { name: 'construction-status', options: ['Planning', 'In progress'] };
+      const status: Column = { id: 'status', title: 'Status', type: 'dropdown', set };
+      const ids = (operator: FilterOperator, value = '') =>
+        rows
+          .filter(compileFilters([status], [{ columnId: 'status', operator, value }]))
+          .map((row) => row.id);
+      expect(ids(':', 'planning')).toEqual(['b', 'c']);
+      expect(ids('~', 'prog')).toEqual(['a']);
+      expect(ids('!', 'Planning')).toEqual(['a', 'd']);
+      expect(ids('$NONE')).toEqual(['d']);
+      expect(ids('>', 'M')).toEqual(['a', 'b', 'c', 'd']);
+    });
+  });
+
+  it('filters an email address as text', () => {
+    const email: Column = { id: 'name', title: 'Email', type: 'email' };
+    const ids = (operator: FilterOperator, value: string) =>
+      rows
+        .filter(compileFilters([email], [{ columnId: 'name', operator, value }]))
+        .map((row) => row.id);
+    expect(ids('~', 'r')).toEqual(['a', 'b', 'd']);
+    expect(ids('>', 'M')).toEqual(['a', 'b', 'c', 'd']);
+  });
+
   describe('number', () => {
     it(': > < compare by value', () => {
       expect(run(['budget', ':', '12750000'])).toEqual(['b']);
@@ -91,12 +117,21 @@ describe('compileFilters', () => {
       expect(run(['start', ':', '2025-04'])).toEqual([]);
     });
 
-    it('> < compare periods: after it ends, before it starts', () => {
-      expect(run(['start', '>', '2025'])).toEqual(['b']);
+    it('> < compare with the moment a period starts: > 2025 is > 2025-01-01', () => {
+      expect(run(['start', '>', '2025'])).toEqual(['a', 'b']);
+      expect(run(['start', '>', '2025-03'])).toEqual(['a', 'b']);
       expect(run(['start', '>', '2025-03-09'])).toEqual(['a', 'b']);
-      expect(run(['start', '>', '2025-03-10'])).toEqual(['b']);
+      expect(run(['start', '>', '2025-03-10'])).toEqual(['b']); // a is that day's first moment
+      expect(run(['start', '>', '2026'])).toEqual(['b']);
       expect(run(['start', '<', '2027-01'])).toEqual(['a']);
+      expect(run(['start', '<', '2027'])).toEqual(['a']);
       expect(run(['start', '<', '2025-03-10'])).toEqual([]);
+    });
+
+    it('> < complete a part typed only in part with 0s', () => {
+      expect(run(['start', '>', '2025-1'])).toEqual(['b']); // October 2025 on
+      expect(run(['start', '<', '2025-03-1'])).toEqual([]); // before March 10
+      expect(run(['start', '>', '2025-'])).toEqual(['a', 'b']);
     });
 
     it('~ finds any part', () => {

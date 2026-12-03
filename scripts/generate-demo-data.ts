@@ -1,5 +1,5 @@
 /**
- * Writes demo/public/data-10k.json, the 10,000-row pipeline the demo loads with `?data=10k`.
+ * Writes demo/public/data-10k.json, the 10,000-row pipeline the demo adds 1,000 rows at a time.
  *
  *   rows 1–30     the hand-written projects from demo/data.ts, unchanged
  *   rows 31–190   10 projects in each of 16 languages and writing systems

@@ -1,0 +1,114 @@
+@layer streak-filter {
+  /* One line of arrows, spread over the width. */
+  .root {
+    composes: theme from '../../styles/theme.module.css';
+    display: flex;
+    padding: 0.35em 0.6em;
+    margin: 0;
+    list-style: none;
+    background: var(--_bg);
+    border-bottom: 1px solid var(--_border);
+
+    /* How far an arrow's tip reaches into the next stage's notch, and the gap left between. */
+    --_tip: 0.75em;
+    --_gap: 3px;
+  }
+
+  /* A stage's place: equal widths, each overlapping the one before by the tip. */
+  .item {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    margin-left: calc(var(--_gap) - var(--_tip));
+  }
+
+  .item:first-child {
+    margin-left: 0;
+  }
+
+  /* The focus ring, drawn here because the arrow's clip-path would cut it: a drop shadow
+     follows the arrow's shape. */
+  .item:has(:focus-visible) {
+    position: relative;
+    z-index: 1;
+    filter: drop-shadow(0 0 1px var(--_fg)) drop-shadow(0 0 1px var(--_fg));
+  }
+
+  /* An arrow: notched on the left, pointed on the right. Physical left/right, so it points the
+     same way in a right-to-left page. */
+  .stage {
+    --_stage: var(--_tone, var(--_accent));
+
+    display: flex;
+    flex: 1;
+    gap: 0.5em;
+    align-items: baseline;
+    min-width: 0;
+    padding: 0.3em var(--_tip) 0.3em calc(var(--_tip) * 1.6);
+    margin: 0;
+    font: inherit;
+    color: #fff;
+    text-align: start;
+    border: 0;
+    border-radius: 0;
+    background: var(--_stage);
+    clip-path: polygon(
+      0 0,
+      calc(100% - var(--_tip)) 0,
+      100% 50%,
+      calc(100% - var(--_tip)) 100%,
+      0 100%,
+      var(--_tip) 50%
+    );
+    transition:
+      background-color 0.2s,
+      color 0.2s;
+  }
+
+  /* The first stage starts square. */
+  .item:first-child > .stage {
+    padding-left: 0.75em;
+    clip-path: polygon(
+      0 0,
+      calc(100% - var(--_tip)) 0,
+      100% 50%,
+      calc(100% - var(--_tip)) 100%,
+      0 100%
+    );
+  }
+
+  /* No rows at this stage right now: a tint of its colour. */
+  .stage[data-empty] {
+    color: var(--_fg-muted);
+    background: color-mix(in srgb, var(--_stage) 14%, var(--_bg));
+  }
+
+  button.stage {
+    cursor: pointer;
+  }
+
+  button.stage:hover {
+    background: color-mix(in srgb, var(--_stage) 85%, #000);
+  }
+
+  button.stage[data-empty]:hover {
+    background: color-mix(in srgb, var(--_stage) 24%, var(--_bg));
+  }
+
+  button.stage:focus-visible {
+    outline: 0;
+  }
+
+  .name {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .count {
+    flex: none;
+    opacity: 0.85;
+    font-variant-numeric: tabular-nums;
+  }
+}

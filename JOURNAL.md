@@ -694,3 +694,356 @@ workflow to maintain. Pages settings: **Deploy from a branch**, branch `demo`, f
 - `docs/` is generated output, so ESLint and Prettier ignore it. It's committed only on `demo`. To
   refresh the demo, merge the latest branch into `demo`, run `npm run build:pages`, and commit
   `docs/`.
+
+## 2026-12-02 — Pagination (branch `pr/performance-styling`, on `pr/sorting-grouping`)
+
+**Why:** changing the sort or grouping on 10k rows froze the page. The Worker answers in
+3–10 ms; the cost was React and the browser redrawing up to 10k rows (12,700 with date groups).
+Pagination and virtualisation both fix that by drawing only a few rows. Pagination came first:
+it keeps the native `<table>` as it is (automatic column widths, sticky header and group labels,
+any row height), keeps Ctrl+F / copy / print / screen readers working on what's shown, tests in
+jsdom, needs no dependency, and matches a backend's offset/limit + total. What it costs: clicking
+instead of scrolling, groups cut by page breaks, column widths that can shift between pages.
+
+**API:** `Table` gained `pageSize` + `page` (0-based; absent `pageSize` draws every row, as
+before). New controlled `Pager` (‹ 101–200 of 9,412 ›); the host places it and holds `page`.
+Both use `pageRange` from core, which clamps a page past the end to the last page, so a page
+number held by the host never points at nothing.
+
+- **The host resets the page** on a new filter, sort or grouping (the demo wraps those setters).
+  Not done inside `Table`: it can't tell a new request from more rows streaming in.
+- **Sorting needs nothing new:** the Worker streams rows in display order, so a page is a slice
+  that only fills up. Page 1 is final after the first batch; later batches only grow the total.
+- **Groups are worked out over all rows, drawn per page.** A group's count is always its full
+  size, and a group cut by a page break shows its header again on the next page, marked
+  "· continued". Paging by group (N groups a page) was rejected: one 5k-row group would be
+  one 5k-row page.
+- **A new page scrolls the table to its top.** Horizontal scroll is kept.
+- `Pager` buttons use `aria-disabled`, not `disabled`: a disabled button drops focus to the page.
+
+**Measured** (10k rows, Chrome dev build, pane in view; longest main-thread task):
+
+| Action                      | Before     | 100 a page |
+| --------------------------- | ---------- | ---------- |
+| Sort (text / number)        | 360–740 ms | ≤ 100 ms   |
+| Group by Start date (2,700) | ~600 ms    | ≤ 50 ms    |
+| Sort within groups          | ~750 ms    | ≤ 50 ms    |
+| Back to natural order       | 700–990 ms | ≤ 85 ms    |
+
+Every action now settles in under 100 ms. (Measuring with the browser pane hidden throttles
+`requestAnimationFrame` to ~1/s, which showed up as 1 s "delays" that weren't ours.)
+
+Open, for review:
+
+- Virtualisation is still the way to get a scrolling spreadsheet. It can reuse this: `Table`
+  already draws a window of rows with groups worked out over all of them.
+- With pages, the Worker could send only the page (offset/limit + total), as a backend would.
+  Not needed at 10k: the indices are ~40 KB.
+- The pager's range is `aria-live`, so it's announced as the total grows while results stream.
+
+## 2026-12-02 — Perf logs (same branch)
+
+The demo logs one console line per interaction (sort, group, filter, page), from the click or
+keystroke to the painted result:
+
+```
+⏱ sort 预算 Budget desc  114 ms to paint · worker 6 ms (first batch 6 ms), 10,000 of 10,000 rows
+  · 2 renders, 29 ms in React · longest task 54 ms
+```
+
+**Split between library and demo.** The library never writes to the console: a host's console
+isn't ours. `useFilteredRows` leaves two standard User Timing measures per request,
+`WORKER_FIRST_BATCH` and `WORKER_DONE` (exported, with a `WorkerTiming` detail: rows matched,
+rows in all). Hosts see them in DevTools → Performance → Timings for free. `demo/perfLog.ts`
+reads them and adds the rest: React's `<Profiler>` around the table (render count and time;
+off in production builds), long tasks (how long the page froze at once; Chromium only), and
+"to paint", measured as a timeout after the next animation frame.
+
+An interaction starts in the demo's change handlers and is logged after the first commit where
+`useFilteredRows` isn't `filtering`. A newer interaction replaces one still running, so fast
+typing logs only the last.
+
+What it shows on 10k rows (dev build): the Worker takes 3–25 ms. Most of the ~60–140 ms is React
+drawing the 100-row page (~30–45 ms, dev mode) plus layout and paint.
+
+## 2026-12-02 — Pager polish, demo data controls (same branch)
+
+**The pager's arrows stay put.** The range text sits over a hidden copy of the widest text,
+`10,000–10,000 of 10,000` (CSS grid, both in one cell; digits are tabular), so its box never
+changes size whatever the page or total. New prop `widthFor` (default 10,000) sets the numbers
+room is kept for; a larger total widens it, once, past 99,999.
+
+**`[` and `]` page back and forth** (`Pager`'s `shortcuts` prop; the demo turns it on). Off by
+default: a document-wide key listener is the host's call, and two pagers on one page would both
+react. Ignored while typing in an input, textarea, select or editable content, with Ctrl / Alt /
+Cmd, during IME composition, and when another handler already took the key. The buttons carry
+`aria-keyshortcuts` and a tooltip ("Next page (])").
+
+**Demo data: buttons instead of `?data=10k`.** The query string was too hidden. The 10k file now
+starts downloading on page load, and a bar under the panel (in the page's bottom margin) adds or
+removes 1,000 rows at a time: 30 hand-written rows → 1,000 → … → 10,000. Add is disabled until the
+file has loaded and at 10,000; Remove is disabled at 30. Both use `aria-disabled`, like the
+pager, so clicking up to the limit keeps focus. Adding or removing rows is timed in the console.
+
+- Kept as JSON fetched from `demo/public`, not a JS module: it parses faster than the same data as
+  a JS object literal, and a 1.7 MB JSON `import` would make TypeScript type-check it.
+- The page became a grid (panel, then the bar). Its column needs `minmax(0, 1fr)`: with `auto`,
+  the panel grew to its table's full width and the whole page scrolled sideways.
+
+## 2026-12-02 — Collapsible, sticky group headers (same branch)
+
+**Collapse.** With `onCollapsedGroupsChange`, a group header is a toggle (`<button
+aria-expanded>`): ▷ expanded, ▶ collapsed, drawn by CSS from `aria-expanded` like the sort
+arrows. A collapsed group shows its header (with its full count) and none of its rows.
+
+- **Groups are identified by value** (`groupId`, from `cellKey`: `"string:Completed"`, `''` for
+  the empty group), so a collapsed group stays collapsed through new filters and sorts. The demo
+  clears the list when the grouping column changes.
+- **Pages count the rows shown.** Otherwise collapsing a 2,000-row group would leave 20 pages of
+  one folded header each. A collapsed header sits where its rows would start; at a page break it
+  opens the next page, and trailing ones close the last page.
+- **So the collapsed list is controlled** (`collapsedGroups` + `onCollapsedGroupsChange`), like
+  `page`: the host needs it for the pager's total, `groupRows(rows, column, collapsed).shown`.
+- **Clicking a "continued" header** collapses the group back to the page it starts on; `Table`
+  asks for that page through a new `onPageChange` and scrolls the header into view. In general,
+  after a toggle the header is kept in view: collapsing a long group would otherwise leave you
+  far below it.
+
+**Layout moved to core** (`src/core/groups.ts`: `groupId`, `groupRows`, `groupsOnPage`): pure
+functions, tested without React, and shared by `Table` and the host's pager total.
+
+**Sticky headers.** An expanded group's header is `position: sticky`, `top` = the column headers'
+height, which `Table` measures with a `ResizeObserver` (it depends on fonts and host styles) into
+`--_head-height`. Collapsed headers don't stick: they have no rows to stay for. Stacking: column
+headers `z-index: 2`, group headers 1, all contained by the table's `isolation: isolate`.
+
+- The browser confines a sticky table cell to the **table**, not its `<tbody>`, so a header stays
+  stuck after its group ends; the next expanded header slides over it (same height, opaque). On
+  screen the top always shows the current group, but there's no "push" of the old header by the
+  new one, and collapsed headers pass under the stuck one. A push effect would need the current
+  group drawn in its own sticky row, updated on scroll; not worth it for now.
+
+## 2026-12-02 — Fixed column widths, open cells, ➕ add to filter (same branch)
+
+**Fixed widths.** The table uses `table-layout: fixed` with a `<col>` per column, sized by type:
+text 16em, numbers and dates 9em. Hosts set them with `--sf-column-width-text` / `-number` /
+`-date`. Widths no longer depend on the content, so a long name can't stretch a column, and
+paging can't shift them (checked: identical on 9 pages). Spare width is shared out across the
+columns. What doesn't fit ends in "…".
+
+**Open a cell to read it all.** Clicking a non-empty cell opens its value in a read-only
+`<textarea>` laid over it (select and copy work; no editing). It's as wide as the text, from
+the column's width up to twice it, then wraps and grows down (`field-sizing: content`).
+**One cell at a time:** clicking another cell moves the view there; Escape, or a press anywhere
+outside the cells, closes it.
+
+- One `click` listener on the table, plus one `pointerdown` on the document for "outside",
+  instead of a handler per cell. That keeps rows memoised and the cells plain `<td>`s;
+  `jsx-a11y` (rightly) rejects click handlers on cells. `click` rather than `pointerdown` opens
+  the view, so the field's focus happens after the browser has moved focus for the press.
+- The open `<td>` must not clip (the field spills out), so its own text, which still sizes the
+  row, is made transparent; unclipped, it spilled out past the field.
+- Stacking inside the table: column headers 3, stuck group headers 2, the open cell 1. It goes
+  over rows and group labels, and under the sticky headers when scrolled.
+- The `[` `]` page keys now work while an open cell has focus: read-only fields take no typing.
+- Gap: cells can't be opened from the keyboard (they aren't focusable). Screen readers already
+  get the full text: the "…" is CSS only.
+
+**➕ add to filter (text columns).** `Table`'s new `onAddFilter` adds ➕ to an open text cell,
+asking for `{ column, ':', value }`. It goes through the filter bar, so the filter becomes a
+real chip: `FilterBar` takes a `ref` with `addFilter(filter)` (React 19 `ref` prop). From there
+the usual path follows: `onChange`, new results from the Worker, back to page 1, a timing line.
+
+- It's committed as if typed, so the bar's rule applies: it knocks out the filters it conflicts
+  with (`$NONE` on that column, for one). New for this path: a `:` also knocks out a `!` on the
+  same value, since the two together match nothing.
+- Adding a filter the bar already has (same column, operator, value; any case) changes nothing.
+  Two different values on one column add up, as typed `:` chips do: OR within the column.
+- An imperative handle rather than making the bar controlled: the bar's state (chips being
+  edited, knocked-out chips animating away) is richer than the `Filter[]` it reports.
+
+## 2026-12-03 — ℹ️ filter cheat sheet
+
+The syntax (`$none`, date prefixes, how filters combine) was only discoverable by accident.
+`FilterBar` now ends with a round ℹ️ (`help`, on by default; `help={false}` hides it) that opens
+a one-screen cheat sheet: operators, how filters combine, dates, keys, typo-tolerant columns.
+Condensed to two-column tables of "type this → it does that", not prose.
+
+- A native `<dialog>` opened with `showModal()`: focus moves in and goes back to ℹ️ on close,
+  Escape closes it, the page behind is inert. No focus-trap code of ours.
+- Placed like a popover: under ℹ️, right edges aligned, from the button's rect at open
+  (`--_top` / `--_right`); width `min(38em, 100vw − 32px)`, scrolling if taller than what's
+  left. Two columns where there's room, one on a phone. A click on the backdrop closes it.
+- In the top layer, so its root does `composes: theme` like the other popovers.
+- The ℹ️ border is `#bbb` as asked, not a theme variable; worth mapping to one if a host's
+  dark theme needs it.
+- ℹ️ is a Tab stop in the bar: Tab from an empty column part now lands on it, then leaves.
+
+**Spinner slot gone.** The busy spinner sat in an always-present 1em slot so its coming and
+going wouldn't move the input. The input already takes the rest of the line (`flex: 1`), so it
+shrinks for the spinner instead; the slot only left an empty gap before ℹ️. Now the spinner
+renders only while busy.
+
+## 2026-12-03 — "Filter" / "Group by" labels
+
+The placeholders were the only thing saying what each line was for, and they vanish once a
+chip is there. Each bar now starts with a muted label, "Filter" and "Group by" (GroupBar had
+one, shown only when grouped; now it's always there).
+
+- A real `<label for>` the line's input: clicking it starts typing. The inputs keep their
+  `aria-label`s ("Column", "Group by column"), which win over the label for screen readers.
+- One fixed width (5.25em) for both, so chips and inputs start at the same x on both lines.
+- Placeholders now say what to do rather than repeat the label: "Choose a column…" in both
+  (still "Add filter…" after a chip).
+
+## 2026-12-03 — `dropdown` column type
+
+A fourth `ColumnType`, for fields whose value is one of a named list. The list is data, not
+code: a `DropdownSet` (`{ name, options }`) the host builds at runtime (in Streak, from the
+pipeline's field settings), so options can change with no code change and no TypeScript enum.
+
+- `Column` is now a union: `{ type: 'dropdown', set: DropdownSet }` or one of the other types
+  without `set`. The type checker makes every dropdown carry its set, and nothing else carry
+  one. Plain data, so it still goes to the Worker as-is. Several columns can share one set.
+- A cell holds the option's text (`'In progress'`), as before. No ids for options yet: if a
+  rename must keep its rows, cells would hold an option id and the set would map id → label.
+- Engine: a dropdown's value filters as text (`:` `~` `!` `$SET` `$NONE`). It sorts and groups
+  in the set's order (Planning → Permitting → In progress → On hold → Completed), as a stage
+  field should. Values not in the set come after the options, in locale order, and empties last.
+- The rank lives in `sortOrder` only. The group key (`cellKey`) stays the text, so two values
+  that aren't in the set never fall into one group. Grouping uses the same `sortOrder`, so
+  groups come out in set order with no other change.
+- Demo: `status` became `dropdown: construction-status`, with its five values collected from
+  the data (all 10,000 rows use them).
+
+**Header.** The type line names the set: `dropdown: construction-status`. Dropdown columns get
+their own width, `--sf-column-width-dropdown` (16em, so the set name fits).
+
+**Open cell.** Clicking a dropdown cell opens the set's options instead of the text field. The
+cell's value is marked ✓, with ➕ beside it (same `:` filter as text cells). An empty dropdown
+cell opens too (`data-opens-empty`), with nothing marked and no ➕. A value that isn't in the
+set is listed first, in italics, titled "Not in <set>".
+
+- A read-only `listbox` with the value `aria-selected`. Screen readers then read it as "Status
+  (construction-status), In progress, selected". The listbox takes focus on open, and Escape
+  closes it, as on the text field.
+- ➕ can't go inside an option (an option's content is presentational), so it's the listbox's
+  sibling. To line it up with the marked option, the two share grid rows (CSS subgrid), with
+  no fixed row heights.
+- `<span>`s with roles, not `<ul>`/`<li>`: the popover lives in a `<td>` inside a `<span>`, and
+  jsx-a11y rejects interactive roles on list elements.
+- Read-only, like the rest of the table: picking an option doesn't change the cell.
+
+## 2026-12-03 — `email` column type
+
+A fifth `ColumnType`, plain (no set, unlike `dropdown`): text that is an address. The demo's
+Contact email uses it.
+
+- Engine: filters, sorts and groups as text. `operatorsFor` and `cellKey` now test for
+  number/date, the two non-text types, rather than listing every text-like type. The `switch`es
+  (`compile`, `sanitizeValue`, `formatCell`) still name each type, so the type checker flags a
+  missing case when a type is added.
+- Its own width, `--sf-column-width-email` (16em, as text).
+
+**Open cell.** An email cell opens like a text cell (read-only field, ➕), with ✉ on the left: a
+`mailto:` link opened in a new tab (`target="_blank"`, `rel="noopener noreferrer"`). With a
+webmail handler (Gmail), the message opens beside the pipeline instead of replacing it. With a
+desktop mail app, the browser opens the app and drops the blank tab.
+
+- The address is percent-encoded (keeping `@`), so a stray `?` or `&` in the data can't add
+  `cc` / `subject` / `body` to the message.
+- ✉ is a link, not a button: it goes somewhere. Its name is "Email <address>", with "Send email"
+  as tooltip.
+- `src/react/icons/MailIcon.tsx`: a 16×16 envelope (rounded rect plus a V), stroked in
+  `currentColor`, 1em square so it scales with the text, `aria-hidden`. The first file in an
+  `icons/` folder, so later icons have an obvious place to go. In the accent colour, like links.
+
+## 2026-12-03 — PR: styling pass (chips, stage colours, stage bar)
+
+Guided by a mockup, adapted rather than copied: no portraits for people and no flags for
+countries (both stay plain text), one colour for date chips rather than one per column.
+
+**Stage colours are data.** `DropdownSet` gets an optional `colors: { [option]: cssColor }`,
+next to the options it describes: in Streak both come from the pipeline's settings, so they
+change together, without code. Any CSS colour, so a host can pass `var(--ds-orange)`. The
+engine ignores it; it's still plain, clone-safe data. A record keyed by option, not an array
+parallel to `options`, so reordering options can't shift colours onto the wrong stage.
+
+- `toneStyle(set, option)` (`src/react/tone.ts`) turns a colour into an inline `--_tone`
+  custom property; CSS draws the pill or arrow from it, neutral when there's none. One inline
+  property, not inline colours, so every shade (tint, dot, border) stays in CSS.
+- The demo's five are deep enough for white text (≥ 4.5:1), as the stage bar needs.
+
+**Cells.** Dates and emails are chips (grey; light blue with ✉ before the address), dropdown
+values are pills: a 13% tint of the option's colour with a dot of it. Group headers render
+their value the same way (`cellContent`, shared by rows and headers).
+
+- A chip never makes its line taller (line-height 1.5 inside the cell's 1.6), so every row
+  stays one height, chips or not: 28.8px at 13px, as before.
+- The email chip shows ✉ before the address, where the open cell has its clickable one, so
+  it doesn't jump when the cell opens. `inline-flex`, so only the address ends in "…". The
+  chip's ✉ is decorative.
+- Cell box (`--_pad-y`, `--_pad-x`, `--_line`) in one place: cells, headers, group headers and
+  the open-cell overlay read it, so the overlay keeps covering the cell exactly.
+- Soft lines between columns (a 50% mix of the border colour), a faint hover tint on rows.
+- `--sf-chip-bg` and `--sf-chip-email-bg` for hosts.
+
+**`StageBar`.** A dropdown column's options as one run of arrows, left to right, each with its
+count: where boxes stand on the way to the goal, which is what a CRM pipeline is about.
+
+- Every option shows, in the set's order, so the path stays whole; a stage with no rows fades
+  to a tint. Equal widths: widths by count would be a funnel chart, and empty stages would
+  vanish.
+- `countOptions(rows, column)` in core: one pass with a `Map`, rerun when `rows` changes, so
+  counts move as filter results stream in. Empty cells and values not in
+  the set count for no stage.
+- Arrows are `clip-path` polygons overlapping by the tip, with a 3px gap. Physical left/right:
+  in a right-to-left page they still point right (left as is for now).
+- An `<ol>` of `<li>`s: read as a list of "Planning 304".
+- On narrow widths names end in "…" first; counts always show.
+- Takes a `DropdownColumn` (new core alias, `Extract<Column, { type: 'dropdown' }>`), so a
+  column without a set can't be passed.
+
+**ⓘ.** The emoji (which renders differently on every OS) is now `icons/InfoIcon.tsx`: a
+stroked circle with an "i", `currentColor`, beside `MailIcon`. The button lost its border (the
+icon is the circle), muted until hovered, then accent.
+
+**Kept:** the type line under each header title. The mockup's headers are one line, which
+would save ~14px, but the type line was a deliberate choice (it names a dropdown's set).
+
+**Click a stage to filter by it.** `StageBar` takes an optional `onSelect(option)`; with it,
+each stage is a `<button>` ("Show only Planning"). The demo feeds it to the bar's `addFilter`
+with a new option, `{ replace: true }`.
+
+- `replace` knocks out every other live filter on that column first, with the usual fall-away
+  animation, so the stage's `:` filter is the column's only one. Without it, a second `:` on
+  status would be OR'd: clicking Permitting while Planning is active would show both. Filters
+  on other columns stay.
+- If the bar already has that filter, it stays (no re-add, no animation) and only the others
+  go; if it's already the only one, nothing changes. No toggle-off on a second click: the chip's
+  × does that, and a stage that undoes itself would be surprising.
+- An option on `addFilter` rather than a new handle method: it's the same placement, with a
+  stronger knock-out rule. The rule lives in `barState.addFilter`, next to the others.
+- Empty stages are clickable too: their 0 is under the current filters, which is exactly when
+  you'd want to switch stage.
+- Focus ring: the arrow's `clip-path` would clip an outline, so the `<li>` around it draws one
+  with stacked `drop-shadow`s, which follow the arrow's shape.
+
+**Not done:** counts are of the filtered rows, so once a stage is picked, every other stage
+reads 0. Faceted counts (each stage counted with every filter except those on its own column)
+would keep the others informative; that needs a second filter pass in the Worker.
+
+## 2026-12-03 — Fix: `>` on a partial date
+
+`> 2025` matched only 2026 onwards: `>` compared the cell's leading part (`2025`) with the
+query, so it meant "after the whole period". It should read as `> 2025-01-01`.
+
+- `>` and `<` now compare the whole cell with the moment the typed period starts: left-out parts
+  take their first value (`2025` → `2025-01-01 00:00:00`, `2025-03` → `2025-03-01 00:00:00`).
+  `<` already worked this way; the two now share `periodStart`.
+- A part typed only in part is completed with 0s, its smallest completion: `2025-1` → October,
+  `2025-03-1` → the 10th. A value still being typed reads as the earliest date it could become.
+- Days stored at UTC midnight are their own period start, so `> 2025-03-10` still leaves the
+  10th out, and `> 2025-01-01` and `> 2025` agree.
+- `:` / `!` / `~` are unchanged: they still take the typed part as a period.
+- The help sheet's example now reads `> 2026-03` "after Mar 1, 2026".

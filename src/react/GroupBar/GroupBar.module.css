@@ -7,7 +7,7 @@
   }
 
   .label {
-    color: var(--_fg-muted);
+    composes: label from '../FilterBar/FilterBar.module.css';
   }
 
   /* The chip's column: reads as text, clicking it opens the list. */

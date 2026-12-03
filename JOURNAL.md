@@ -845,3 +845,37 @@ the usual path follows: `onChange`, new results from the Worker, back to page 1,
   Two different values on one column add up, as typed `:` chips do: OR within the column.
 - An imperative handle rather than making the bar controlled: the bar's state (chips being
   edited, knocked-out chips animating away) is richer than the `Filter[]` it reports.
+
+## 2026-12-03 — ℹ️ filter cheat sheet
+
+The syntax (`$none`, date prefixes, how filters combine) was only discoverable by accident.
+`FilterBar` now ends with a round ℹ️ (`help`, on by default; `help={false}` hides it) that opens
+a one-screen cheat sheet: operators, how filters combine, dates, keys, typo-tolerant columns.
+Condensed to two-column tables of "type this → it does that", not prose.
+
+- A native `<dialog>` opened with `showModal()`: focus moves in and goes back to ℹ️ on close,
+  Escape closes it, the page behind is inert. No focus-trap code of ours.
+- Placed like a popover: under ℹ️, right edges aligned, from the button's rect at open
+  (`--_top` / `--_right`); width `min(38em, 100vw − 32px)`, scrolling if taller than what's
+  left. Two columns where there's room, one on a phone. A click on the backdrop closes it.
+- In the top layer, so its root does `composes: theme` like the other popovers.
+- The ℹ️ border is `#bbb` as asked, not a theme variable; worth mapping to one if a host's
+  dark theme needs it.
+- ℹ️ is a Tab stop in the bar: Tab from an empty column part now lands on it, then leaves.
+
+**Spinner slot gone.** The busy spinner sat in an always-present 1em slot so its coming and
+going wouldn't move the input. The input already takes the rest of the line (`flex: 1`), so it
+shrinks for the spinner instead; the slot only left an empty gap before ℹ️. Now the spinner
+renders only while busy.
+
+## 2026-12-03 — "Filter" / "Group by" labels
+
+The placeholders were the only thing saying what each line was for, and they vanish once a
+chip is there. Each bar now starts with a muted label, "Filter" and "Group by" (GroupBar had
+one, shown only when grouped; now it's always there).
+
+- A real `<label for>` the line's input: clicking it starts typing. The inputs keep their
+  `aria-label`s ("Column", "Group by column"), which win over the label for screen readers.
+- One fixed width (5.25em) for both, so chips and inputs start at the same x on both lines.
+- Placeholders now say what to do rather than repeat the label: "Choose a column…" in both
+  (still "Add filter…" after a chip).

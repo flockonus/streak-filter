@@ -90,4 +90,10 @@ describe('GroupBar', () => {
     await user.keyboard('{Escape}');
     expect(input).toHaveValue('');
   });
+
+  it('keeps its "Group by" label, which focuses the input', async () => {
+    const { user, input } = setup();
+    await user.click(screen.getByText('Group by'));
+    expect(input).toHaveFocus();
+  });
 });

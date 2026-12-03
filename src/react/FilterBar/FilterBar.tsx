@@ -42,6 +42,7 @@ import {
   type Draft,
 } from './barState.js';
 import { Chip } from './Chip.js';
+import { FilterHelp } from './FilterHelp.js';
 import { ChipParts, describe } from './ChipParts.js';
 import { Listbox, optionId } from './Listbox.js';
 import { ColumnOption, OperatorOption } from './Options.js';
@@ -56,6 +57,8 @@ export interface FilterBarProps {
   onChange?: ((filters: Filter[]) => void) | undefined;
   /** Shows a spinner at the end of the bar while results load (`useFilteredRows().filtering`). */
   busy?: boolean | undefined;
+  /** Shows ℹ️ at the end of the bar, opening a cheat sheet of the filter syntax. Default: true. */
+  help?: boolean | undefined;
   /** Extra class on the root element — the escape hatch for host styling. */
   className?: string | undefined;
   /** For adding filters from elsewhere, e.g. `Table`'s `onAddFilter`. */
@@ -84,10 +87,12 @@ export function FilterBar({
   defaultFilters = [],
   onChange,
   busy = false,
+  help = true,
   className,
   ref,
 }: FilterBarProps) {
   const listId = useId();
+  const tailId = useId();
   const search = useMemo(() => createColumnSearch(columns), [columns]);
 
   const [state, setState] = useState(() => initialState(columns, defaultFilters));
@@ -440,6 +445,10 @@ export function FilterBar({
       aria-label="Filter boxes"
       className={cx(styles.root, className)}
     >
+      {/* Names the line once chips have replaced the placeholder; a click starts a new filter. */}
+      <label htmlFor={tailId} className={styles.label}>
+        Filter
+      </label>
       {state.chips.map((chip, index) => {
         const edited = state.edit?.index === index ? state.edit.draft : null;
         return (
@@ -497,6 +506,7 @@ export function FilterBar({
             <>
               <input
                 ref={tailInput}
+                id={tailId}
                 {...inputProps(state.tail, 'tail')}
                 onChange={onInputChange}
                 onKeyDown={onKeyDown}
@@ -520,10 +530,8 @@ export function FilterBar({
           }}
         />
       </span>
-      {/* The slot is always there, so the spinner coming and going never moves the input. */}
-      <span className={styles.status}>
-        {busy && <span role="progressbar" aria-label="Filtering" className={styles.spinner} />}
-      </span>
+      {busy && <span role="progressbar" aria-label="Filtering" className={styles.spinner} />}
+      {help && <FilterHelp />}
       <span className={styles.announce} aria-live="polite">
         {armedChip && `Press Backspace again to remove ${describe(armedChip)}`}
       </span>
@@ -559,5 +567,5 @@ function inputLabel(draft: Draft): string {
 function placeholder(draft: Draft, which: Target, chipCount: number): string {
   if (draft.part === 'value') return 'value';
   if (draft.part === 'operator' || which === 'edit') return '';
-  return chipCount ? 'Add filter…' : 'Filter by column…';
+  return chipCount ? 'Add filter…' : 'Choose a column…';
 }

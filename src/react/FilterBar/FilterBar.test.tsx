@@ -162,7 +162,8 @@ describe('FilterBar — column autocomplete', () => {
   it('lets Tab leave the bar when there is no column to accept', async () => {
     const { user, input } = setup();
     await user.type(input, 'zzz{Tab}');
-    expect(screen.getByRole('button', { name: 'Outside' })).toHaveFocus();
+    // On to the next stop: ℹ️, the bar's last.
+    expect(screen.getByRole('button', { name: 'Filter help' })).toHaveFocus();
   });
 
   it('accepts a column on click', async () => {
@@ -652,5 +653,31 @@ describe('FilterBar — addFilter (from outside the bar)', () => {
     await waitFor(() => {
       expect(applied()).toEqual([{ columnId: 'status', operator: ':', value: 'Done' }]);
     });
+  });
+});
+
+describe('FilterBar help', () => {
+  // Focus going back to ℹ️ on close is the browser's job (checked there; happy-dom doesn't).
+  it('opens a cheat sheet from ℹ️ as a modal, closed by its ✕', async () => {
+    const { user } = setup();
+    const help = screen.getByRole('button', { name: 'Filter help' });
+    await user.click(help);
+    const sheet = screen.getByRole('dialog', { name: 'Filters at a glance' });
+    expect(sheet).toHaveAttribute('open');
+    expect(within(sheet).getByRole('heading', { name: 'Operators' })).toBeInTheDocument();
+
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+    expect(sheet).not.toHaveAttribute('open');
+  });
+
+  it('leaves ℹ️ out with help={false}', () => {
+    render(<FilterBar columns={columns} help={false} />);
+    expect(screen.queryByRole('button', { name: 'Filter help' })).not.toBeInTheDocument();
+  });
+
+  it('names the line with a "Filter" label, which focuses the new-filter input', async () => {
+    const { user, input } = setup([inProgress]);
+    await user.click(screen.getByText('Filter'));
+    expect(input).toHaveFocus();
   });
 });

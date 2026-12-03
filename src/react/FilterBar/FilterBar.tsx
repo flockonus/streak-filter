@@ -57,7 +57,7 @@ export interface FilterBarProps {
   onChange?: ((filters: Filter[]) => void) | undefined;
   /** Shows a spinner at the end of the bar while results load (`useFilteredRows().filtering`). */
   busy?: boolean | undefined;
-  /** Shows ℹ️ at the end of the bar, opening a cheat sheet of the filter syntax. Default: true. */
+  /** Shows ⓘ at the end of the bar, opening a cheat sheet of the filter syntax. Default: true. */
   help?: boolean | undefined;
   /** Extra class on the root element — the escape hatch for host styling. */
   className?: string | undefined;
@@ -70,8 +70,16 @@ export interface FilterBarHandle {
    * Adds a finished chip, as if typed: it knocks out filters it conflicts with (and, for `:`, a
    * `!` on the same value), then `onChange` reports the new filters. A filter the bar already
    * has, or one on an unknown column, changes nothing.
+   *
+   * `replace`: knock out every other filter on the filter's column first, so it's the column's
+   * only one (`StageBar` picks a stage this way). If the bar has it already, it stays.
    */
-  addFilter: (filter: Filter) => void;
+  addFilter: (filter: Filter, options?: AddFilterOptions) => void;
+}
+
+export interface AddFilterOptions {
+  /** Knock out every other filter on the same column. Default: false. */
+  replace?: boolean | undefined;
 }
 
 type Target = 'tail' | 'edit';
@@ -99,9 +107,9 @@ export function FilterBar({
   useImperativeHandle(
     ref,
     () => ({
-      addFilter({ columnId, operator, value }) {
+      addFilter({ columnId, operator, value }, { replace = false } = {}) {
         const column = columns.find((each) => each.id === columnId);
-        if (column) setState((current) => addFilter(current, column, operator, value));
+        if (column) setState((current) => addFilter(current, column, operator, value, replace));
       },
     }),
     [columns],

@@ -1,19 +1,35 @@
-import type { CellValue, Column, DropdownSet, Row } from 'streak-filter/core';
+import type { CellValue, Column, DropdownColumn, DropdownSet, Row } from 'streak-filter/core';
 
 /**
- * The values the status field holds, collected from the data. Plain runtime data, as a pipeline's
- * settings would deliver it: a set can change without a code change.
+ * The values the status field holds, collected from the data, with a colour each. Plain runtime
+ * data, as a pipeline's settings would deliver it: a set can change without a code change.
+ * The colours are dark enough for white text (4.5:1), as the stage bar draws it.
  */
 export const constructionStatus: DropdownSet = {
   name: 'construction-status',
   options: ['Planning', 'Permitting', 'In progress', 'On hold', 'Completed'],
+  colors: {
+    Planning: '#7c3aed',
+    Permitting: '#c2410c',
+    'In progress': '#2563eb',
+    'On hold': '#be123c',
+    Completed: '#15803d',
+  },
+};
+
+/** The pipeline's stages, shown by the stage bar. */
+export const statusColumn: DropdownColumn = {
+  id: 'status',
+  title: 'Status',
+  type: 'dropdown',
+  set: constructionStatus,
 };
 
 /** Mock pipeline: construction projects. Hand-written; `null` marks deliberate holes. */
 export const columns: Column[] = [
   { id: 'project', title: 'Project name', type: 'text' },
   { id: 'lead', title: 'Site lead 👷 ', type: 'text' },
-  { id: 'status', title: 'Status', type: 'dropdown', set: constructionStatus },
+  statusColumn,
   { id: 'start', title: 'Start date', type: 'date' },
   { id: 'due', title: 'Target completion', type: 'date' },
   { id: 'inspected', title: 'Last inspection', type: 'date' },

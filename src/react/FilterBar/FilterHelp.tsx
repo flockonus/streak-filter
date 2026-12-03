@@ -1,4 +1,5 @@
 import { useId, useRef, type ReactNode } from 'react';
+import { InfoIcon } from '../icons/InfoIcon.js';
 import styles from './FilterHelp.module.css';
 
 /** Gap between the button and the sheet, and the least room kept to the viewport's edges. */
@@ -6,7 +7,7 @@ const GAP = 6;
 const EDGE = 16;
 
 /**
- * ℹ️ at the end of the bar: a cheat sheet of the filter syntax, in a native modal `<dialog>`
+ * ⓘ at the end of the bar: a cheat sheet of the filter syntax, in a native modal `<dialog>`
  * placed under the button like a popover. Escape, ✕ or a click outside closes it, and the
  * browser puts focus back on the button.
  */
@@ -41,7 +42,7 @@ export function FilterHelp() {
         className={styles.button}
         onClick={open}
       >
-        <span aria-hidden="true">ℹ️</span>
+        <InfoIcon />
       </button>
       {/* A click on the dialog itself (not its content) is a click on the backdrop. */}
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- Escape is the keyboard way out, built into <dialog>. */}

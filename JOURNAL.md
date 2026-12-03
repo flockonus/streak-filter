@@ -941,3 +941,78 @@ desktop mail app, the browser opens the app and drops the blank tab.
 - `src/react/icons/MailIcon.tsx`: a 16×16 envelope (rounded rect plus a V), stroked in
   `currentColor`, 1em square so it scales with the text, `aria-hidden`. The first file in an
   `icons/` folder, so later icons have an obvious place to go. In the accent colour, like links.
+
+## 2026-12-03 — PR: styling pass (chips, stage colours, stage bar)
+
+Guided by a mockup, adapted rather than copied: no portraits for people and no flags for
+countries (both stay plain text), one colour for date chips rather than one per column.
+
+**Stage colours are data.** `DropdownSet` gets an optional `colors: { [option]: cssColor }`,
+next to the options it describes: in Streak both come from the pipeline's settings, so they
+change together, without code. Any CSS colour, so a host can pass `var(--ds-orange)`. The
+engine ignores it; it's still plain, clone-safe data. A record keyed by option, not an array
+parallel to `options`, so reordering options can't shift colours onto the wrong stage.
+
+- `toneStyle(set, option)` (`src/react/tone.ts`) turns a colour into an inline `--_tone`
+  custom property; CSS draws the pill or arrow from it, neutral when there's none. One inline
+  property, not inline colours, so every shade (tint, dot, border) stays in CSS.
+- The demo's five are deep enough for white text (≥ 4.5:1), as the stage bar needs.
+
+**Cells.** Dates and emails are chips (grey; light blue with ✉ before the address), dropdown
+values are pills: a 13% tint of the option's colour with a dot of it. Group headers render
+their value the same way (`cellContent`, shared by rows and headers).
+
+- A chip never makes its line taller (line-height 1.5 inside the cell's 1.6), so every row
+  stays one height, chips or not: 28.8px at 13px, as before.
+- The email chip shows ✉ before the address, where the open cell has its clickable one, so
+  it doesn't jump when the cell opens. `inline-flex`, so only the address ends in "…". The
+  chip's ✉ is decorative.
+- Cell box (`--_pad-y`, `--_pad-x`, `--_line`) in one place: cells, headers, group headers and
+  the open-cell overlay read it, so the overlay keeps covering the cell exactly.
+- Soft lines between columns (a 50% mix of the border colour), a faint hover tint on rows.
+- `--sf-chip-bg` and `--sf-chip-email-bg` for hosts.
+
+**`StageBar`.** A dropdown column's options as one run of arrows, left to right, each with its
+count: where boxes stand on the way to the goal, which is what a CRM pipeline is about.
+
+- Every option shows, in the set's order, so the path stays whole; a stage with no rows fades
+  to a tint. Equal widths: widths by count would be a funnel chart, and empty stages would
+  vanish.
+- `countOptions(rows, column)` in core: one pass with a `Map`, rerun when `rows` changes, so
+  counts move as filter results stream in. Empty cells and values not in
+  the set count for no stage.
+- Arrows are `clip-path` polygons overlapping by the tip, with a 3px gap. Physical left/right:
+  in a right-to-left page they still point right (left as is for now).
+- An `<ol>` of `<li>`s: read as a list of "Planning 304".
+- On narrow widths names end in "…" first; counts always show.
+- Takes a `DropdownColumn` (new core alias, `Extract<Column, { type: 'dropdown' }>`), so a
+  column without a set can't be passed.
+
+**ⓘ.** The emoji (which renders differently on every OS) is now `icons/InfoIcon.tsx`: a
+stroked circle with an "i", `currentColor`, beside `MailIcon`. The button lost its border (the
+icon is the circle), muted until hovered, then accent.
+
+**Kept:** the type line under each header title. The mockup's headers are one line, which
+would save ~14px, but the type line was a deliberate choice (it names a dropdown's set).
+
+**Click a stage to filter by it.** `StageBar` takes an optional `onSelect(option)`; with it,
+each stage is a `<button>` ("Show only Planning"). The demo feeds it to the bar's `addFilter`
+with a new option, `{ replace: true }`.
+
+- `replace` knocks out every other live filter on that column first, with the usual fall-away
+  animation, so the stage's `:` filter is the column's only one. Without it, a second `:` on
+  status would be OR'd: clicking Permitting while Planning is active would show both. Filters
+  on other columns stay.
+- If the bar already has that filter, it stays (no re-add, no animation) and only the others
+  go; if it's already the only one, nothing changes. No toggle-off on a second click: the chip's
+  × does that, and a stage that undoes itself would be surprising.
+- An option on `addFilter` rather than a new handle method: it's the same placement, with a
+  stronger knock-out rule. The rule lives in `barState.addFilter`, next to the others.
+- Empty stages are clickable too: their 0 is under the current filters, which is exactly when
+  you'd want to switch stage.
+- Focus ring: the arrow's `clip-path` would clip an outline, so the `<li>` around it draws one
+  with stacked `drop-shadow`s, which follow the arrow's shape.
+
+**Not done:** counts are of the filtered rows, so once a stage is picked, every other stage
+reads 0. Faceted counts (each stage counted with every filter except those on its own column)
+would keep the others informative; that needs a second filter pass in the Worker.

@@ -1,11 +1,12 @@
 import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import {
-  cellKey,
+  groupRows,
+  groupsOnPage,
   nextSort,
   pageRange,
-  type CellKey,
   type Column,
   type Row,
+  type RowGroup,
   type Sort,
 } from '../../core/index.js';
 import { cx } from '../cx.js';
@@ -40,6 +41,19 @@ export interface TableProps {
   pageSize?: number | undefined;
   /** The page shown, 0-based; past the last page shows the last page. Defaults to 0. */
   page?: number | undefined;
+  /**
+   * Asked for when the table moves to another page itself: a group collapsed from a later page
+   * ("continued") folds back to the page it starts on, and the table follows it there.
+   */
+  onPageChange?: ((page: number) => void) | undefined;
+  /**
+   * Ids of the collapsed groups (`groupId` from core, i.e. by value, so they stay collapsed
+   * through new filters and sorts). A collapsed group shows its header only, and its rows don't
+   * count towards pages: give `Pager` `groupRows(…).shown` as its total.
+   */
+  collapsedGroups?: readonly string[] | undefined;
+  /** Makes group headers toggles: a click collapses or expands that group. */
+  onCollapsedGroupsChange?: ((ids: readonly string[]) => void) | undefined;
   /** Extra class on the root (the scroll container) — size it from the host layout. */
   className?: string | undefined;
 }
@@ -51,6 +65,8 @@ export interface TableProps {
  * With `pageSize`, only the rows of `page` are drawn. Groups are still worked out over all of
  * `rows`, so a group's count is its full size, and a group cut by a page break shows its header
  * again, marked "continued", at the top of the next page.
+ *
+ * Group headers of expanded groups stick under the column headers while their rows scroll by.
  */
 export function Table({
   columns,
@@ -61,6 +77,9 @@ export function Table({
   groupBy = null,
   pageSize,
   page = 0,
+  onPageChange,
+  collapsedGroups = NONE_COLLAPSED,
+  onCollapsedGroupsChange,
   className,
 }: TableProps) {
   const cells = useMemo(
@@ -73,24 +92,70 @@ export function Table({
     [columns, locale],
   );
   const groupCell = cells.find(({ column }) => column.id === groupBy);
-  const groups = useMemo(
-    () => (groupCell ? groupRuns(rows, groupCell.column) : null),
-    [rows, groupCell],
+  const grouped = useMemo(
+    () => (groupCell ? groupRows(rows, groupCell.column, collapsedGroups) : null),
+    [rows, groupCell, collapsedGroups],
   );
-  const { start, end } = pageSize
-    ? pageRange(page, pageSize, rows.length)
-    : { start: 0, end: rows.length };
+  const shown = grouped ? grouped.shown : rows.length;
+  const range = pageSize ? pageRange(page, pageSize, shown) : null;
+  const { start, end } = range ?? { start: 0, end: shown };
+
+  const root = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLTableSectionElement>(null);
 
   // A new page starts at its top, as a new document would.
-  const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (root.current) root.current.scrollTop = 0;
   }, [start]);
 
+  // Group headers stick right under the column headers, whose height depends on fonts and on
+  // the host's styles: measure it.
+  useLayoutEffect(() => {
+    const box = root.current;
+    const thead = head.current;
+    if (!box || !thead || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      box.style.setProperty('--_head-height', `${thead.offsetHeight}px`);
+    });
+    observer.observe(thead);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  // After a toggle, keep its header in view: collapsing a long group would otherwise leave you
+  // far below it, among the next groups.
+  const reveal = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const key = reveal.current;
+    reveal.current = null;
+    if (key === null || !root.current || !head.current) return;
+    const header = [...root.current.querySelectorAll<HTMLElement>('[data-group]')].find(
+      (element) => element.dataset.group === key,
+    );
+    if (header) showUnder(root.current, head.current, header);
+  });
+
+  function toggle(group: RowGroup) {
+    if (!onCollapsedGroupsChange) return;
+    onCollapsedGroupsChange(
+      group.collapsed
+        ? collapsedGroups.filter((id) => id !== group.id)
+        : [...collapsedGroups, group.id],
+    );
+    // Only the rows after a header come and go, so it keeps its place among the shown rows. A
+    // header clicked as "continued" is on a later page than that place: follow it back.
+    if (pageSize && range) {
+      const target = Math.floor(group.start / pageSize);
+      if (target !== range.page) onPageChange?.(target);
+    }
+    reveal.current = group.key;
+  }
+
   return (
     <div ref={root} className={cx(styles.root, className)}>
       <table className={styles.table}>
-        <thead>
+        <thead ref={head}>
           <tr>
             {cells.map(({ column, className }) => (
               <th
@@ -118,19 +183,32 @@ export function Table({
             ))}
           </tr>
         </thead>
-        {groups && groupCell ? (
-          groupsBetween(groups, start, end).map(({ group, rows: shown, continued }) => (
+        {grouped && groupCell ? (
+          groupsOnPage(grouped, start, end).map(({ group, rows: onPage, continued }) => (
             <tbody key={group.key}>
               <tr>
-                <th scope="rowgroup" colSpan={cells.length} className={styles.group}>
-                  <GroupLabel
-                    text={groupCell.format(group.value)}
+                <th
+                  scope="rowgroup"
+                  colSpan={cells.length}
+                  data-group={group.key}
+                  className={cx(styles.group, !group.collapsed && styles.stuck)}
+                >
+                  <GroupHeader
+                    text={groupCell.format(group.value ?? null)}
                     count={group.rows.length.toLocaleString(locale)}
                     continued={continued}
+                    collapsed={group.collapsed}
+                    onToggle={
+                      onCollapsedGroupsChange
+                        ? () => {
+                            toggle(group);
+                          }
+                        : undefined
+                    }
                   />
                 </th>
               </tr>
-              {shown.map((row) => (
+              {onPage.map((row) => (
                 <TableRow key={row.id} row={row} cells={cells} />
               ))}
             </tbody>
@@ -163,17 +241,23 @@ function HeaderLabel({ column }: { column: Column }) {
 /** The group of empty cells, styled like any other. */
 const EMPTY_GROUP = '((NONE))';
 
-interface GroupLabelProps {
+const NONE_COLLAPSED: readonly string[] = [];
+
+interface GroupHeaderProps {
   text: string | null;
   /** The group's full size, on every page it spans. */
   count: string;
   /** The group started on an earlier page. */
   continued: boolean;
+  collapsed: boolean;
+  /** Makes the header a toggle; ▷ expanded, ▶ collapsed (drawn by CSS from `aria-expanded`). */
+  onToggle: (() => void) | undefined;
 }
 
-function GroupLabel({ text, count, continued }: GroupLabelProps) {
-  return (
+function GroupHeader({ text, count, continued, collapsed, onToggle }: GroupHeaderProps) {
+  const label = (
     <span className={styles.groupLabel}>
+      {onToggle && <span className={styles.groupArrow} />}
       {text ?? EMPTY_GROUP}
       <span className={styles.groupCount}>
         {count}
@@ -181,60 +265,26 @@ function GroupLabel({ text, count, continued }: GroupLabelProps) {
       </span>
     </span>
   );
+  if (!onToggle) return <div className={styles.groupRow}>{label}</div>;
+  return (
+    <button
+      type="button"
+      aria-expanded={!collapsed}
+      className={cx(styles.groupRow, styles.groupToggle)}
+      onClick={onToggle}
+    >
+      {label}
+    </button>
+  );
 }
 
-interface Group {
-  /** React key: the group's value as text. */
-  key: string;
-  /** The first row's cell, shown in the sub-header. */
-  value: Row['values'][string];
-  /** Position of the group's first row in all the rows. */
-  start: number;
-  rows: Row[];
-}
-
-/**
- * Splits `rows` into runs of equal `cellKey` (the engine's grouping rule). Rows come grouped
- * from the Worker, so each value is one run; a repeated run still gets a unique key.
- */
-function groupRuns(rows: readonly Row[], column: Column): Group[] {
-  const groups: Group[] = [];
-  const seen = new Map<string, number>();
-  let last: Group | undefined;
-  let lastKey: CellKey | null = null;
-  for (const [position, row] of rows.entries()) {
-    const value = row.values[column.id];
-    const key = cellKey(column, value);
-    if (!last || key !== lastKey) {
-      const text = key === null ? '' : `${typeof key}:${String(key)}`;
-      const repeat = seen.get(text) ?? 0;
-      seen.set(text, repeat + 1);
-      last = { key: repeat ? `${text}#${repeat}` : text, value, start: position, rows: [] };
-      lastKey = key;
-      groups.push(last);
-    }
-    last.rows.push(row);
-  }
-  return groups;
-}
-
-interface GroupPart {
-  group: Group;
-  /** The group's rows that fall between `start` and `end`. */
-  rows: Row[];
-  continued: boolean;
-}
-
-/** The parts of `groups` covering rows `start` to `end` (exclusive): what one page shows. */
-function groupsBetween(groups: readonly Group[], start: number, end: number): GroupPart[] {
-  const parts: GroupPart[] = [];
-  for (const group of groups) {
-    if (group.start >= end) break;
-    const from = Math.max(start - group.start, 0);
-    if (from >= group.rows.length) continue; // ends before the page
-    parts.push({ group, rows: group.rows.slice(from, end - group.start), continued: from > 0 });
-  }
-  return parts;
+/** Scrolls `root` so `row` sits right under the column headers, unless it's in view already. */
+function showUnder(root: HTMLElement, head: HTMLElement, row: HTMLElement) {
+  const top = row.getBoundingClientRect().top;
+  // Not `head`'s own box: the <thead> scrolls away, only its cells stick.
+  const line = root.getBoundingClientRect().top + head.offsetHeight;
+  const lowest = root.getBoundingClientRect().bottom - row.offsetHeight;
+  if (top < line || top > lowest) root.scrollTop += top - line;
 }
 
 interface CellSpec {

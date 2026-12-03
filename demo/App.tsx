@@ -1,6 +1,6 @@
 import { Profiler, useEffect, useMemo, useState } from 'react';
 import { FilterBar, GroupBar, Pager, Table, useFilteredRows } from 'streak-filter';
-import type { Filter, Sort } from 'streak-filter/core';
+import { groupRows, type Filter, type Sort } from 'streak-filter/core';
 import styles from './App.module.css';
 import { DataControls } from './DataControls';
 import { columns, rows as handWritten } from './data';
@@ -22,7 +22,17 @@ export function App() {
   const [sort, setSort] = useState<Sort | null>(null);
   const [groupBy, setGroupBy] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  /** Group ids (by value), so groups stay collapsed through new filters and sorts. */
+  const [collapsed, setCollapsed] = useState<readonly string[]>([]);
   const visible = useFilteredRows({ columns, rows, filters, sort, groupBy });
+
+  // Pages count the rows shown: collapsed groups' rows don't take any.
+  const groupColumn = columns.find((column) => column.id === visible.groupBy);
+  const shown = useMemo(
+    () =>
+      groupColumn ? groupRows(visible.rows, groupColumn, collapsed).shown : visible.rows.length,
+    [visible.rows, groupColumn, collapsed],
+  );
 
   // Timing: each change below starts an interaction; it's logged once results are complete and
   // painted. Runs after every commit, cheap when nothing is being timed.
@@ -37,6 +47,21 @@ export function App() {
       set(value);
       setPage(0);
     };
+  }
+
+  /** Another grouping starts with every group expanded. */
+  function changeGroupBy(next: string | null) {
+    startInteraction(next ? `group by ${title(next)}` : 'ungroup');
+    setGroupBy(next);
+    setCollapsed([]);
+    setPage(0);
+  }
+
+  function changeCollapsed(next: readonly string[]) {
+    const folding = next.length > collapsed.length;
+    const id = folding ? next.at(-1) : collapsed.find((each) => !next.includes(each));
+    startInteraction(`${folding ? 'collapse' : 'expand'} ${groupName(id ?? '')}`);
+    setCollapsed(next);
   }
 
   function changeCount(next: number) {
@@ -57,13 +82,7 @@ export function App() {
           onChange={fromFirstPage<Filter[]>(setFilters, describeFilters)}
           busy={visible.filtering}
         />
-        <GroupBar
-          columns={columns}
-          value={groupBy}
-          onChange={fromFirstPage<string | null>(setGroupBy, (next) =>
-            next ? `group by ${title(next)}` : 'ungroup',
-          )}
-        />
+        <GroupBar columns={columns} value={groupBy} onChange={changeGroupBy} />
         <Profiler id="table" onRender={onTableRender}>
           <Table
             columns={columns}
@@ -75,6 +94,9 @@ export function App() {
             groupBy={visible.groupBy}
             pageSize={PAGE_SIZE}
             page={page}
+            onPageChange={setPage}
+            collapsedGroups={collapsed}
+            onCollapsedGroupsChange={changeCollapsed}
             className={styles.table}
           />
         </Profiler>
@@ -82,7 +104,7 @@ export function App() {
           <Pager
             page={page}
             pageSize={PAGE_SIZE}
-            total={visible.rows.length}
+            total={shown}
             onPageChange={changePage}
             shortcuts
           />
@@ -104,6 +126,11 @@ function describeFilters(filters: readonly Filter[]): string {
     [title(columnId), operator, value].filter(Boolean).join(' '),
   );
   return `filter ${each.join(', ')}`;
+}
+
+/** A group id ("string:Completed") as a label, for the timing log. */
+function groupName(id: string): string {
+  return id.slice(id.indexOf(':') + 1) || '((NONE))';
 }
 
 function title(columnId: string): string {

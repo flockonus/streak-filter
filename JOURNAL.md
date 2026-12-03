@@ -773,3 +773,36 @@ pager, so clicking up to the limit keeps focus. Adding or removing rows is timed
   a JS object literal, and a 1.7 MB JSON `import` would make TypeScript type-check it.
 - The page became a grid (panel, then the bar). Its column needs `minmax(0, 1fr)`: with `auto`,
   the panel grew to its table's full width and the whole page scrolled sideways.
+
+## 2026-12-02 — Collapsible, sticky group headers (same branch)
+
+**Collapse.** With `onCollapsedGroupsChange`, a group header is a toggle (`<button
+aria-expanded>`): ▷ expanded, ▶ collapsed, drawn by CSS from `aria-expanded` like the sort
+arrows. A collapsed group shows its header (with its full count) and none of its rows.
+
+- **Groups are identified by value** (`groupId`, from `cellKey`: `"string:Completed"`, `''` for
+  the empty group), so a collapsed group stays collapsed through new filters and sorts. The demo
+  clears the list when the grouping column changes.
+- **Pages count the rows shown.** Otherwise collapsing a 2,000-row group would leave 20 pages of
+  one folded header each. A collapsed header sits where its rows would start; at a page break it
+  opens the next page, and trailing ones close the last page.
+- **So the collapsed list is controlled** (`collapsedGroups` + `onCollapsedGroupsChange`), like
+  `page`: the host needs it for the pager's total, `groupRows(rows, column, collapsed).shown`.
+- **Clicking a "continued" header** collapses the group back to the page it starts on; `Table`
+  asks for that page through a new `onPageChange` and scrolls the header into view. In general,
+  after a toggle the header is kept in view: collapsing a long group would otherwise leave you
+  far below it.
+
+**Layout moved to core** (`src/core/groups.ts`: `groupId`, `groupRows`, `groupsOnPage`): pure
+functions, tested without React, and shared by `Table` and the host's pager total.
+
+**Sticky headers.** An expanded group's header is `position: sticky`, `top` = the column headers'
+height, which `Table` measures with a `ResizeObserver` (it depends on fonts and host styles) into
+`--_head-height`. Collapsed headers don't stick: they have no rows to stay for. Stacking: column
+headers `z-index: 2`, group headers 1, all contained by the table's `isolation: isolate`.
+
+- The browser confines a sticky table cell to the **table**, not its `<tbody>`, so a header stays
+  stuck after its group ends; the next expanded header slides over it (same height, opaque). On
+  screen the top always shows the current group, but there's no "push" of the old header by the
+  new one, and collapsed headers pass under the stuck one. A push effect would need the current
+  group drawn in its own sticky row, updated on scroll; not worth it for now.

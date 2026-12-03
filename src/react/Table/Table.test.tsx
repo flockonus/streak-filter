@@ -112,4 +112,60 @@ describe('Table', () => {
       expect(names()).toEqual(['Row 2', 'Row 3']);
     });
   });
+
+  describe('collapsible groups', () => {
+    const many: Row[] = Array.from({ length: 5 }, (_, index) => ({
+      id: `r${index}`,
+      values: { name: `Row ${index}`, budget: index < 3 ? 1 : 2 },
+    }));
+    const names = () =>
+      screen
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).queryAllByRole('cell')[0]?.textContent)
+        .filter(Boolean);
+
+    it('makes headers toggles that ask to collapse and expand their group', async () => {
+      const onChange = vi.fn<(ids: readonly string[]) => void>();
+      const { rerender } = render(
+        <Table columns={columns} rows={many} groupBy="budget" onCollapsedGroupsChange={onChange} />,
+      );
+      const first = screen.getByRole('button', { name: /^1/ });
+      expect(first).toHaveAttribute('aria-expanded', 'true');
+      await userEvent.click(first);
+      expect(onChange).toHaveBeenLastCalledWith(['number:1']);
+
+      rerender(
+        <Table
+          columns={columns}
+          rows={many}
+          groupBy="budget"
+          collapsedGroups={['number:1']}
+          onCollapsedGroupsChange={onChange}
+        />,
+      );
+      expect(screen.getByRole('button', { name: /^1/ })).toHaveAttribute('aria-expanded', 'false');
+      expect(names()).toEqual(['Row 3', 'Row 4']); // the collapsed group shows its header only
+      await userEvent.click(screen.getByRole('button', { name: /^1/ }));
+      expect(onChange).toHaveBeenLastCalledWith([]);
+    });
+
+    it('counts pages in shown rows, and follows a continued header back to its first page', async () => {
+      const onPageChange = vi.fn<(page: number) => void>();
+      render(
+        <Table
+          columns={columns}
+          rows={many}
+          groupBy="budget"
+          pageSize={2}
+          page={1}
+          onPageChange={onPageChange}
+          onCollapsedGroupsChange={vi.fn()}
+        />,
+      );
+      expect(names()).toEqual(['Row 2', 'Row 3']);
+      await userEvent.click(screen.getByRole('button', { name: /continued/ }));
+      expect(onPageChange).toHaveBeenLastCalledWith(0);
+    });
+  });
 });

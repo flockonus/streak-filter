@@ -1,6 +1,7 @@
 import { memo, useId, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import type { Column, DropdownSet, Row } from '../../core/index.js';
 import { cx } from '../cx.js';
+import { MailIcon } from '../icons/MailIcon.js';
 import type { CellFormatter } from './formatCell.js';
 import styles from './Table.module.css';
 
@@ -65,6 +66,7 @@ export const TableRow = memo(function TableRow({ row, cells, openColumn, actions
               <ExpandedCell
                 text={text}
                 label={column.title}
+                email={column.type === 'email'}
                 onClose={actions.close}
                 onAddFilter={onAddFilter}
               />
@@ -80,6 +82,8 @@ interface ExpandedCellProps {
   text: string;
   /** The column's title. */
   label: string;
+  /** The text is an email address: ✉ before it writes to it. */
+  email: boolean;
   onClose: () => void;
   onAddFilter: (() => void) | undefined;
 }
@@ -88,7 +92,7 @@ interface ExpandedCellProps {
  * The whole value, over the cell: a read-only field (select, copy) as wide as its text, up to
  * twice the column, wrapping onto as many lines as it needs. Escape closes it.
  */
-function ExpandedCell({ text, label, onClose, onAddFilter }: ExpandedCellProps) {
+function ExpandedCell({ text, label, email, onClose, onAddFilter }: ExpandedCellProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     field.current?.focus({ preventScroll: true });
@@ -96,6 +100,7 @@ function ExpandedCell({ text, label, onClose, onAddFilter }: ExpandedCellProps) 
 
   return (
     <span className={styles.expanded}>
+      {email && <MailLink address={text} />}
       <textarea
         ref={field}
         readOnly
@@ -112,6 +117,30 @@ function ExpandedCell({ text, label, onClose, onAddFilter }: ExpandedCellProps) 
       {onAddFilter && <AddFilter label={label} value={text} onClick={onAddFilter} />}
     </span>
   );
+}
+
+/**
+ * ✉: a new message to `address`, opened in a new tab, so a webmail handler doesn't replace the
+ * pipeline (a desktop mail app leaves the tab blank and closes it).
+ */
+function MailLink({ address }: { address: string }) {
+  return (
+    <a
+      href={mailtoHref(address)}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Send email"
+      aria-label={`Email ${address}`}
+      className={styles.mailLink}
+    >
+      <MailIcon />
+    </a>
+  );
+}
+
+/** `mailto:` with the address percent-encoded, so a stray `?` or `&` can't add headers; `@` kept. */
+function mailtoHref(address: string): string {
+  return `mailto:${encodeURIComponent(address.trim()).replaceAll('%40', '@')}`;
 }
 
 interface DropdownCellProps {

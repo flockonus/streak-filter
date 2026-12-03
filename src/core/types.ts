@@ -3,8 +3,11 @@
  * posted to a filtering Worker unchanged.
  */
 
-/** Column value types. They drive formatting and which filter operators apply. */
-export type ColumnType = 'text' | 'number' | 'date' | 'dropdown';
+/**
+ * Column value types. They drive formatting and which filter operators apply. `dropdown` and
+ * `email` hold text: one of a set's options, an address (the table links it).
+ */
+export type ColumnType = 'text' | 'number' | 'date' | 'dropdown' | 'email';
 
 /**
  * The options a dropdown column picks from: a named list of values, defined at runtime (from the

@@ -229,6 +229,37 @@ describe('Table', () => {
     });
   });
 
+  describe('email columns', () => {
+    const email: Column[] = [{ id: 'email', title: 'Contact email', type: 'email' }];
+    const addresses: Row[] = [{ id: 'a', values: { email: 'lena.fischer@example.com' } }];
+
+    it('opens with ✉, a mailto link in a new tab, and keeps ➕', async () => {
+      render(<Table columns={email} rows={addresses} onAddFilter={vi.fn()} />);
+      expect(screen.getByRole('columnheader')).toHaveTextContent('Contact email email');
+      await userEvent.click(screen.getByRole('cell', { name: 'lena.fischer@example.com' }));
+
+      const link = screen.getByRole('link', { name: 'Email lena.fischer@example.com' });
+      expect(link).toHaveAttribute('href', 'mailto:lena.fischer@example.com');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.getByRole('textbox', { name: 'Contact email' })).toHaveFocus();
+      expect(screen.getByRole('button', { name: /to filter/ })).toBeInTheDocument();
+    });
+
+    it('encodes what could add headers to the message', async () => {
+      const odd: Row[] = [{ id: 'a', values: { email: 'a@b.com?cc=x@y.com' } }];
+      render(<Table columns={email} rows={odd} />);
+      await userEvent.click(screen.getByRole('cell'));
+      expect(screen.getByRole('link')).toHaveAttribute('href', 'mailto:a@b.com%3Fcc%3Dx@y.com');
+    });
+
+    it('has no ✉ on plain text cells', async () => {
+      render(<Table columns={columns} rows={rows} />);
+      await userEvent.click(screen.getByRole('cell', { name: 'Harbor View Tower' }));
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    });
+  });
+
   describe('dropdown columns', () => {
     const set = { name: 'construction-status', options: ['Planning', 'In progress', 'Completed'] };
     const status: Column[] = [{ id: 'status', title: 'Status', type: 'dropdown', set }];

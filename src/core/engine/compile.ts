@@ -73,6 +73,7 @@ function cellTest(column: Column, { operator, value }: Filter): CellTest | null 
   switch (column.type) {
     case 'text':
     case 'dropdown':
+    case 'email':
       return textTest(operator, query);
     case 'number':
       return numberTest(operator, query);

@@ -917,3 +917,27 @@ set is listed first, in italics, titled "Not in <set>".
 - `<span>`s with roles, not `<ul>`/`<li>`: the popover lives in a `<td>` inside a `<span>`, and
   jsx-a11y rejects interactive roles on list elements.
 - Read-only, like the rest of the table: picking an option doesn't change the cell.
+
+## 2026-12-03 — `email` column type
+
+A fifth `ColumnType`, plain (no set, unlike `dropdown`): text that is an address. The demo's
+Contact email uses it.
+
+- Engine: filters, sorts and groups as text. `operatorsFor` and `cellKey` now test for
+  number/date, the two non-text types, rather than listing every text-like type. The `switch`es
+  (`compile`, `sanitizeValue`, `formatCell`) still name each type, so the type checker flags a
+  missing case when a type is added.
+- Its own width, `--sf-column-width-email` (16em, as text).
+
+**Open cell.** An email cell opens like a text cell (read-only field, ➕), with ✉ on the left: a
+`mailto:` link opened in a new tab (`target="_blank"`, `rel="noopener noreferrer"`). With a
+webmail handler (Gmail), the message opens beside the pipeline instead of replacing it. With a
+desktop mail app, the browser opens the app and drops the blank tab.
+
+- The address is percent-encoded (keeping `@`), so a stray `?` or `&` in the data can't add
+  `cc` / `subject` / `body` to the message.
+- ✉ is a link, not a button: it goes somewhere. Its name is "Email <address>", with "Send email"
+  as tooltip.
+- `src/react/icons/MailIcon.tsx`: a 16×16 envelope (rounded rect plus a V), stroked in
+  `currentColor`, 1em square so it scales with the text, `aria-hidden`. The first file in an
+  `icons/` folder, so later icons have an obvious place to go. In the accent colour, like links.

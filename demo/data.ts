@@ -17,7 +17,7 @@ export const columns: Column[] = [
   { id: 'start', title: 'Start date', type: 'date' },
   { id: 'due', title: 'Target completion', type: 'date' },
   { id: 'inspected', title: 'Last inspection', type: 'date' },
-  { id: 'email', title: 'Contact email', type: 'text' },
+  { id: 'email', title: 'Contact email', type: 'email' },
   { id: 'city', title: 'City', type: 'text' },
   { id: 'country', title: 'Country', type: 'text' },
   { id: 'cranes', title: 'クレーン Cranes', type: 'number' },

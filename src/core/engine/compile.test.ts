@@ -76,6 +76,16 @@ describe('compileFilters', () => {
     });
   });
 
+  it('filters an email address as text', () => {
+    const email: Column = { id: 'name', title: 'Email', type: 'email' };
+    const ids = (operator: FilterOperator, value: string) =>
+      rows
+        .filter(compileFilters([email], [{ columnId: 'name', operator, value }]))
+        .map((row) => row.id);
+    expect(ids('~', 'r')).toEqual(['a', 'b', 'd']);
+    expect(ids('>', 'M')).toEqual(['a', 'b', 'c', 'd']);
+  });
+
   describe('number', () => {
     it(': > < compare by value', () => {
       expect(run(['budget', ':', '12750000'])).toEqual(['b']);

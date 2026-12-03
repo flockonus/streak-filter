@@ -35,14 +35,15 @@ function isMonthStart(text: string): boolean {
 
 /**
  * Keeps the characters that keep the value valid for the column type, silently dropping the
- * rest: `12a.3.4` → `12.34` on a number, `marc` → `mar` on a date. Text (and a dropdown's
- * value) takes anything.
+ * rest: `12a.3.4` → `12.34` on a number, `marc` → `mar` on a date. Text (a dropdown's
+ * value, an email address) takes anything.
  * A month name has no order, so `>` / `<` on a date take date parts only.
  */
 export function sanitizeValue(type: ColumnType, operator: FilterOperator, text: string): string {
   switch (type) {
     case 'text':
     case 'dropdown':
+    case 'email':
       return text;
     case 'number':
       return keepWhile(text, (value) => NUMBER.test(value));

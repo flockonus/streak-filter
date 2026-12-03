@@ -20,7 +20,7 @@ const collator = new Intl.Collator(undefined, { numeric: true });
  */
 export function cellKey(column: Column, cell: CellValue | undefined): CellKey | null {
   if (isEmpty(cell)) return null;
-  if (column.type === 'text' || column.type === 'dropdown') return String(cell);
+  if (column.type !== 'number' && column.type !== 'date') return String(cell); // text-like
   return typeof cell === 'number' && !Number.isNaN(cell) ? cell : null;
 }
 

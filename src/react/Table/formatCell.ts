@@ -18,6 +18,7 @@ export function createCellFormatter(column: Column, locale?: string): CellFormat
       );
     case 'text':
     case 'dropdown':
+    case 'email':
       return (value) => (value == null ? null : String(value));
   }
 }

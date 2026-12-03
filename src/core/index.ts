@@ -8,7 +8,7 @@
  */
 export const CORE_API_VERSION = 0;
 
-export type { CellValue, Column, ColumnType, Row } from './types.js';
+export type { CellValue, Column, ColumnType, DropdownSet, Row } from './types.js';
 export {
   conflicts,
   FILTER_OPERATORS,

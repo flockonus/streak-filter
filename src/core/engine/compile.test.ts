@@ -60,6 +60,22 @@ describe('compileFilters', () => {
     });
   });
 
+  describe('dropdown', () => {
+    it('filters its value as text: : ~ ! $NONE, not > <', () => {
+      const set = { name: 'construction-status', options: ['Planning', 'In progress'] };
+      const status: Column = { id: 'status', title: 'Status', type: 'dropdown', set };
+      const ids = (operator: FilterOperator, value = '') =>
+        rows
+          .filter(compileFilters([status], [{ columnId: 'status', operator, value }]))
+          .map((row) => row.id);
+      expect(ids(':', 'planning')).toEqual(['b', 'c']);
+      expect(ids('~', 'prog')).toEqual(['a']);
+      expect(ids('!', 'Planning')).toEqual(['a', 'd']);
+      expect(ids('$NONE')).toEqual(['d']);
+      expect(ids('>', 'M')).toEqual(['a', 'b', 'c', 'd']);
+    });
+  });
+
   describe('number', () => {
     it(': > < compare by value', () => {
       expect(run(['budget', ':', '12750000'])).toEqual(['b']);

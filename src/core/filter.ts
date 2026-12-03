@@ -45,9 +45,12 @@ const OPERATOR_NAMES: Partial<Record<FilterOperator, readonly string[]>> = {
   $NONE: ['$NONE', '$NULL'],
 };
 
-/** The operators that make sense for a column type: text has no ordering (`>` / `<`). */
+/**
+ * The operators that make sense for a column type: text has no ordering (`>` / `<`), and a
+ * dropdown's value is text.
+ */
 export function operatorsFor(type: ColumnType): readonly FilterOperator[] {
-  return type === 'text' ? TEXT_OPERATORS : FILTER_OPERATORS;
+  return type === 'text' || type === 'dropdown' ? TEXT_OPERATORS : FILTER_OPERATORS;
 }
 
 /** `$SET` and `$NONE` test the cell itself: their filters carry an empty value. */

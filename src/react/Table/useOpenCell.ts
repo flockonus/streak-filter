@@ -7,8 +7,8 @@ export interface OpenCell {
 }
 
 /**
- * The one cell shown in full, if any. Clicking a (non-empty) cell in `root` opens it, closing the
- * one open before; pressing anywhere outside the cells closes it; `close` closes it (Escape).
+ * The one cell shown in full, if any. Clicking a cell in `root` opens it, closing the one open
+ * before: a non-empty one, or one marked `data-opens-empty` (a dropdown shows its options); pressing anywhere outside the cells closes it; `close` closes it (Escape).
  *
  * Native listeners, one for the whole table: rows stay memoised (no handler per cell), and the
  * cells stay plain `<td>`s.
@@ -31,7 +31,8 @@ export function useOpenCell(root: RefObject<HTMLElement | null>) {
       const cell = cellAt(event.target);
       const rowId = cell?.closest('tr')?.dataset.row;
       const columnId = cell?.dataset.column;
-      if (!cell?.textContent || rowId === undefined || columnId === undefined) return;
+      const opens = Boolean(cell?.textContent) || cell?.dataset.opensEmpty !== undefined;
+      if (!opens || rowId === undefined || columnId === undefined) return;
       setOpen((current) =>
         current?.rowId === rowId && current.columnId === columnId ? current : { rowId, columnId },
       );

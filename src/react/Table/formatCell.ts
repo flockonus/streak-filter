@@ -17,6 +17,7 @@ export function createCellFormatter(column: Column, locale?: string): CellFormat
         new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }),
       );
     case 'text':
+    case 'dropdown':
       return (value) => (value == null ? null : String(value));
   }
 }

@@ -2,6 +2,7 @@ import {
   conflicts,
   operatorsFor,
   operatorsNamed,
+  sanitizeValue,
   takesValue,
   type Column,
   type Filter,
@@ -81,16 +82,17 @@ function clash(a: Chip, b: Chip): boolean {
 }
 
 /**
- * Filters on unknown columns, or with an operator their column's type can't take, are dropped.
- * Conflicts resolve as they would when typed: the later filter knocks out the earlier.
+ * Filters on unknown columns, with an operator their column's type can't take, or with no value
+ * left once sanitised, are dropped. Conflicts resolve as they would when typed: the later
+ * filter knocks out the earlier.
  */
 export function initialState(columns: readonly Column[], filters: readonly Filter[]): BarState {
   const byId = new Map(columns.map((column) => [column.id, column]));
   let chips: Chip[] = [];
   filters.forEach(({ columnId, operator, value }, key) => {
     const column = byId.get(columnId);
-    if (!column || !allows(column, operator)) return;
-    const chip = { key, column, operator, value: takesValue(operator) ? value : '' };
+    const chip = column && toChip(withCleanValue({ ...emptyDraft, column, operator, value }), key);
+    if (!chip) return;
     chips = [...chips.filter((earlier) => !clash(earlier, chip)), chip];
   });
   return { chips, tail: emptyDraft, edit: null, nextKey: filters.length };
@@ -101,10 +103,19 @@ export function activeDraft(state: BarState): Draft {
   return state.edit?.draft ?? state.tail;
 }
 
+/**
+ * Every draft change goes through here, so the value only ever holds what its column type takes
+ * (core `sanitizeValue`): typing, and changing a chip's column or operator, drop the rest.
+ */
 export function updateDraft(state: BarState, patch: Partial<Draft>): BarState {
-  if (state.edit)
-    return { ...state, edit: { ...state.edit, draft: { ...state.edit.draft, ...patch } } };
-  return { ...state, tail: { ...state.tail, ...patch } };
+  const draft = withCleanValue({ ...activeDraft(state), ...patch });
+  return state.edit ? { ...state, edit: { ...state.edit, draft } } : { ...state, tail: draft };
+}
+
+function withCleanValue(draft: Draft): Draft {
+  if (!draft.column) return draft;
+  const value = sanitizeValue(draft.column.type, draft.operator, draft.value);
+  return value === draft.value ? draft : { ...draft, value };
 }
 
 /** Moves the input to another part. Unaccepted searches (column, `$word`) are dropped. */

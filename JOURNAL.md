@@ -372,6 +372,313 @@ Simplifications that fell out:
 Engine impact: none. A column still never holds two `>`, two `<`, two `$SET`, or `$NONE` plus
 anything else, so the combination rules stand.
 
+## 2026-12-02 — Filter engine, in a Web Worker, streaming (branch `pr/filter-implementation`)
+
+The chips now filter the table. The brief's framing: filtering belongs to the backend; a Web
+Worker stands in for it here, so the engine is kept trivial (one row at a time, no indexes).
+
+**Three layers.**
+
+- `src/core/engine/` (plain TS, tested in Node): `operand.ts` reads typed values, `compile.ts`
+  turns filters into one row predicate, `scan.ts` scans in chunks, `host.ts` is the worker side
+  of the protocol, with `post` / `pause` injected so it's testable without a Worker.
+- `src/worker/filter.worker.ts`: ~20 lines binding the host to the Worker globals. It has its
+  own `tsconfig.worker.json` (`ES2023` + `WebWorker` lib: no DOM), and ESLint holds it to the
+  same rules as core, with worker globals.
+- `src/react/useFilteredRows.ts`: owns the Worker, returns `{ rows, filtering }`. Public API.
+  `FilterBar` gets `busy` for the spinner. The bar still doesn't filter anything itself: the
+  host wires `onChange` → `useFilteredRows` → `Table` (see the demo).
+
+**Reading values** (`operand.ts`). A value the column can't take makes the filter **skipped**
+(as if absent), never "match nothing". `>` / `<` on text is skipped the same way (the bar never
+offers it, but the engine enforces the core rule too).
+
+- Numbers: keep digits and `.`, drop everything else (`1,000`, `1_000`, `$1000` → 1000). Also a
+  leading `-`, which the brief didn't mention: negative values exist (losses, deltas).
+  `1.2.3` is invalid rather than guessed.
+- Dates: `new Date(input)`, as the brief says, then reduced to a **calendar day**: date-only ISO
+  (`2026-03-01`) parses as UTC midnight, other forms (`Mar 1 2026`) as local midnight; both
+  become the day they name. Cells are compared by UTC day too, so `:` means "same day" and
+  `> 2026-03-01` starts on Mar 2. Tests pass in UTC, Los Angeles, Tokyo and UTC+14. Quirks of
+  `new Date` come along (`2026` is Jan 1 2026; Chrome reads `5` as May 2001); accepted for now.
+
+**Operators per type**, as the brief. Lowercased for `:` `!` `~`, no accent folding.
+
+| op  | text                | number                   | date                           |
+| --- | ------------------- | ------------------------ | ------------------------------ |
+| `:` | equal               | equal                    | same day                       |
+| `>` | (skipped)           | more than                | later day                      |
+| `<` | (skipped)           | less than                | earlier day                    |
+| `~` | `.includes()`       | raw digits `.includes()` | the table's text `.includes()` |
+| `!` | not equal (removes) | not equal (removes)      | not same day (removes)         |
+
+- `~` on numbers matches the raw digits (`48500000`), with `,` / `_` stripped from the query so
+  `~48,5` still works.
+- `~` on dates matches **what the table shows** (`Mar 10, 2025`), not epoch milliseconds: digits
+  of an epoch are meaningless to a user and match almost anything (`~17`). Typing a year
+  (`~2026`) or a month (`~mar`) works through the formatted text. For that, the cell formatter
+  moved from `react/Table` to `core/format.ts`, so the engine and the table share it; the hook
+  takes a `locale` to match a `Table` given one.
+- Empty cells: `null`, missing, and blank/whitespace text. They never match `:` `~` `>` `<`, and
+  `!` never removes them (both open questions in the previous entry, answered as suggested).
+
+**Combination** is exactly the table in "Several filters, and how they combine": per column,
+`:` / `~` form one OR group; `>`, `<`, `$SET`, `$NONE` are AND'd; columns AND'd; `!` removes
+last. Compiled once per request into a flat list of row tests; nothing is parsed per row.
+
+**Protocol** (`host.ts`):
+
+- `{ type: 'rows', columns, rows }`: once per dataset, and only once the user filters (no
+  filters → the hook returns `rows` untouched and never starts a Worker).
+- `{ type: 'filter', id, filters, locale }`: per request. Only filters cross the boundary.
+- Back: `{ type: 'batch', id, indices: Uint32Array, scanned, total, done }`, one per 1,000 rows
+  scanned (the brief's number; empty batches too, they carry progress). Indices, not rows: the
+  main thread already has the rows. The array's buffer is **transferred**, not copied.
+- A newer request supersedes the current one: the worker yields between chunks (a
+  `MessageChannel` round trip; `setTimeout(0)` is clamped to 4 ms after a few nestings) and
+  stops if a newer `id` arrived. The hook ignores batches for any other `id`.
+
+**"Share buffer pointer where possible"**: done for results (transfer). Rows can't be shared:
+they're objects, so they're structured-cloned once per dataset. `SharedArrayBuffer` needs
+cross-origin isolation (COOP/COEP), which a Gmail extension can't count on. If the clone shows
+up in profiles, the next step is columnar typed arrays for number/date columns (transferable,
+or shared where isolation exists). Measured: 7 ms main-thread cost to post 20,000 rows.
+
+**UI side of streaming.** Matches are appended, and applied at most once per animation frame
+(`requestAnimationFrame`), so 100 batches don't mean 100 renders. The previous results stay
+until the new request's first batch, so the table doesn't blank between keystrokes. `Table`
+rows are memoised, so an append renders only the new rows.
+
+**Spinner.** `FilterBar busy` shows a ring at the end of the line, as the brief asks. Its slot is
+always there (1em), so it never shifts the input. It fades in only after 150 ms (CSS
+`animation-delay`), so fast filters don't flash it on every keystroke. It's an indeterminate
+`role="progressbar"` labelled "Filtering": findable by assistive tech, not announced on every
+change (a live region would be noisy while typing).
+
+**Packaging.** Vite emits the worker as its own self-contained chunk
+(`dist/assets/filter.worker-*.js`), referenced with `new URL(…, import.meta.url)`, which host
+bundlers (Vite, webpack 5) follow. The library build now uses `base: './'`; with the default
+`/`, the worker URL pointed at the host's site root.
+
+**Measured in the demo** (`?rows=20000`, Chrome, dev server): the worker scans 20,000 rows in
+~17 ms on a first request, ~2 ms warm. But going from 20,000 shown rows to a few hundred blocks
+the main thread for ~1 s: that's React and the DOM removing ~19k `<tr>`, not filtering. Table
+virtualisation is the next bottleneck, and its own PR. (`?rows=N` in the demo repeats the 30
+projects to N rows, numbered, for this kind of check.)
+
+Not done, noted for later:
+
+- The bar doesn't yet flag a skipped filter (`Budget > abc`); the chip looks applied. Core could
+  export a validity check the bar uses at commit time.
+- A Worker that fails to load (e.g. a strict CSP) leaves `filtering` true forever. Needs an
+  `error` handler and, perhaps, an in-thread fallback.
+- When filters are cleared, the worker finishes the abandoned scan (wasted work off-thread, no
+  visible effect). A `cancel` message would stop it.
+
+## 2026-12-02 — Review: values sanitised as typed, dates by `yyyy-mm-dd hh:mm:ss`, 10k demo data (same branch)
+
+Revised on review. This replaces the previous entry's "Reading values" and the date column of its
+operator table.
+
+**One rule for what a value may hold, used on both sides.** Core's
+`sanitizeValue(type, operator, text)` keeps the characters that keep the value valid and silently
+drops the rest, one character at a time (so `marc` keeps `mar`, and `1.2.3` keeps `1.23`). The
+bar applies it in `updateDraft`, which every draft change goes through: typing, and changing a
+chip's column or operator (`Status: In progress` moved to `Budget` empties the value). The engine
+reads values through it too, so a saved filter means what it would have meant typed.
+`defaultFilters` left with no value are dropped. When a typed character is dropped, the input
+handler writes the clean text and puts the caret back where it was, rather than at the end. A
+letter typed in the operator step of a number column is ignored instead of starting the value.
+
+- **number**: an optional leading `-`, digits, at most one `.`. Commas and letters can't be typed
+  any more, so the old "strip separators" reading is gone; `~` matches the raw digits as before.
+- **date**: any part of `yyyy-mm-dd hh:mm:ss`, i.e. digits, `-`, `:` and space. The brief wrote
+  `hh-mm-ss`; I read it as the usual
+  `hh:mm:ss`, which is what cells are matched against (`-` can still be typed anywhere, but
+  `10-30` won't match a time). Or the
+  start of a month abbreviation (`m`, `ma`, `Mar`), case-insensitive, except with `>` / `<`
+  (months have no order across years).
+
+**Dates are matched as text, against the cell as `yyyy-mm-dd hh:mm:ss` in UTC** (UTC is how the
+table shows them). `new Date(input)` parsing, the calendar-day maths and the time-zone handling
+are gone. Any leading part of the format names a period, and for this format text order is time
+order, so each operator is one string comparison:
+
+| op  | value `2026-03`                                       | value `mar` (or `m`, `ma`) |
+| --- | ----------------------------------------------------- | -------------------------- |
+| `:` | starts with it: March 2026                            | that month, any year       |
+| `!` | removes March 2026                                    | removes that month         |
+| `>` | its first 7 chars sort after it: April 2026 on        | (not allowed)              |
+| `<` | sorts before it: up to Feb 2026                       | (not allowed)              |
+| `~` | contains it anywhere (`~03-10`: March 10th, any year) | that month                 |
+
+A month start matches every month it could be (`m` is March or May). `:` is a prefix, not a
+substring: `: 03-10` matches nothing; `~ 03-10` is the way to say it.
+
+**`~` on dates no longer matches the table's formatted text** (`Mar 10, 2025`), which depended
+on the locale. So the cell formatter went back to `react/Table/formatCell.ts`, and `locale` is
+gone from `useFilteredRows`, the worker protocol and `compileFilters`.
+
+**Known trap, not handled:** `/` and `.` aren't date separators, so `2027/03` becomes `202703`
+(and matches nothing). Mapping them to `-` would be a one-line change in `sanitizeValue`.
+
+**Demo data.** `?rows=N` is gone: it renamed and re-priced copies of the 30 rows, so filter
+results didn't line up with what one expected from the data. Replaced by a fixed dataset:
+
+- `scripts/generate-demo-data.ts` (Faker, run by Node's type stripping: `npm run demo:data`)
+  writes `demo/public/data-10k.json`. Seeded and with a fixed "today", so reruns give the same
+  file. Positional rows, one per line (1.7 MB), with the column ids up front; the loader checks
+  they match `demo/data.ts`.
+- Rows 1–30 are the hand-written ones. 31–190: 10 rows in each of 16 languages: Korean, Arabic,
+  Russian, Tagalog, Hebrew, Spanish, plus Japanese, Traditional Chinese, Georgian, Thai, Greek,
+  Armenian, Nepali (Devanagari), Dhivehi (Thaana, right-to-left), Persian and Vietnamese. Names,
+  cities and streets come from that locale only (no English fallback); project names are a
+  street (or the city, where Faker has no streets for the locale) plus a native word for
+  tower / bridge / school; country names are native. Faker has no Tagalog locale, so those 10
+  rows come from small hand-written lists. Emails stay ASCII (`site12@example.sa`).
+- The rest are from 24 Latin-script locales, with English country names, `first.last@example.tld`
+  emails (built by hand: Faker's transliteration produced `at8hlgan` for `Atılgan`) and project
+  names like `Maple Avenue Data Center`.
+- Columns are consistent with the status: planned and permitting projects start in the future,
+  have no inspection and mostly no cranes; completed ones finished in the past and spent
+  90–112% of budget; cranes grow with budget. A few percent of cells are empty, on purpose.
+- `?data=10k` fetches it. The 30 built-in rows show while it loads (they're the file's first 30),
+  the full set comes in through `startTransition`, and a footer says "Loading…", "N of M rows",
+  or that loading failed (keeping the 30 rows). `faker` is a dev dependency only.
+
+Verified in the browser on the 10k set: four chips (`Budget > 10000000`, `Start date: 2027-0`,
+`Start date ~ Jun`, `Project name ! harbor view tower`) give 847 rows, the same rows in the same
+order as an independent check written in the page against the raw JSON.
+
+## 2026-12-02 — Sorting, in the Worker (branch `pr/sorting-grouping`)
+
+Click a column header to sort: descending → ascending → none, one column at a time. Natural order
+(the order of `rows`) to start with. Every type sorts.
+
+**Sorting runs in the Worker, as part of the filter request.** Why:
+
+- Cost. Measured in Node on the 10k demo data: a text column takes ~12 ms at 10k rows and
+  ~116 ms at 100k (`Intl.Collator`); numbers ~2 ms / ~20 ms. 116 ms on the main thread is a
+  dropped-frames click; in the Worker it's invisible.
+- It's the backend's job in the real product, and the Worker stands in for the backend.
+- It keeps streaming. The worker computes a **sort order** (a `Uint32Array` permutation of row
+  indices, `core/engine/order.ts`) and the filter scan walks rows in that order, so batches
+  come out already sorted and the first batch is the top of the table. No protocol change beyond
+  `sort` on the request; results are still transferred indices.
+- Orders are **cached** per `column + direction` until the dataset changes, so typing filters
+  under an active sort doesn't re-sort.
+
+**Order rules** (`sortOrder`): text by `Intl.Collator` in the default locale (the worker's, which
+is the browser's), with `numeric: true` so `Tower 2` < `Tower 10`; numbers and dates by value.
+Empty cells (same rule as filtering: `null`, missing, blank text; also a non-number in a number
+or date column) go **last in both directions**. Ties keep natural order in both directions
+(explicit index tie-break; since revised to rely on `Array#sort` stability, see Grouping).
+
+**Model in core** (`core/sort.ts`): `Sort { columnId, direction }`, `null` for none, and
+`nextSort(current, columnId)` for the click cycle. Pure, so a host rendering its own headers gets
+the same behaviour.
+
+**API.**
+
+- `Table` is controlled: `sort` + `onSortChange`. Without `onSortChange` the headers are plain
+  (no buttons), so a read-only table stays as it was. Controlled because the host already holds
+  the sort to pass it to the hook; `Table` only shows `rows` in the order given.
+- `useFilteredRows` takes `sort`. The Worker now starts when there are filters _or_ a sort.
+  The name stays (it would be `useVisibleRows` now); renaming is cheap if wanted.
+- Wiring, as in the demo: `Table onSortChange` → state → `useFilteredRows({ …, sort })`.
+
+**Header.** Title, then the type below it (smaller, muted). The ▼ / ▲ sits on the right, centred
+across both lines (a two-row grid). It's drawn by CSS from the `<th>`'s `aria-sort`, so the
+state lives in one attribute, and with empty alt text (`content: '▼' / ''`) screen readers hear
+`aria-sort`, not a glyph. The arrow's slot is always there (hidden when unsorted), so sorting
+never changes a column's width. A sortable header is a full-size `<button>` (the cell padding
+moved onto it).
+
+**Bug fixed in the hook** (found while verifying): after going back to natural order, the hook
+still held the last Worker result, and the next request showed _that_ until its first batch (a
+flash of an older sort, or of old filter results after clearing the bar). Natural order now drops
+the held result.
+
+**Measured** (Chrome, dev server, 10k rows, sort with no filters): the Worker part is ~12 ms, but
+a click takes ~1.6 s to settle, with main-thread long tasks up to ~440 ms. That's React and the
+DOM, not sorting. Streaming makes it worse for a re-sort: the table goes 10k → 1k → … → 10k
+rows, unmounting and remounting ~9k `<tr>`. Applying only the final batch (tried, not kept)
+settles in ~0.6 s; the long tasks remain (moving 10k keyed rows). Virtualising the table fixes
+both: only the visible rows render, and the first sorted batch is exactly what's visible.
+
+## 2026-12-02 — Sort cycle revised: ascending first, ▼ (same branch)
+
+Revised on review. This replaces "descending → ascending → none" above. The first click sorts
+**ascending** (smallest first) and shows **▼**; the second sorts descending and shows ▲; the
+third goes back to natural order. Clicking another column starts it at ascending. The glyph
+follows the reading direction of the values (they grow downwards), so ▼ means ascending here.
+Only `nextSort` and the two CSS rules changed; the Worker and `aria-sort` values are untouched.
+
+## 2026-12-02 — Grouping (same branch)
+
+Rows with the same value in one column are shown together, each run under a sub-header with
+the value and its row count. One column at most.
+
+**Input: `GroupBar`, its own line right under the filter bar.** Kept apart from the filters so
+the two aren't confused. It looks like the filter bar (its root `composes` the bar's root, input
+and live-region classes) and finds columns the same way as the bar's column step: type to search
+(same `createColumnSearch`, typos forgiven), ↑ ↓ wrap, ↓ or a click on an empty input browses
+every column, Enter / Tab accept (Tab only when there's a match), Escape closes then clears.
+Differences, deliberate: `:` and operators aren't accept keys (there's no operator step), and
+accepting **replaces** the current column. The column shows as "Group by [Status ×]", using the
+filter `Chip`; clicking its title reopens the list. Backspace at the start of the input selects
+the chip, a second removes it, as for filter chips; × removes in one click. `Chip` gained
+`removeLabel` ("Stop grouping by Status").
+
+`GroupBar` reuses `Chip`, `Listbox` and `ColumnOption` from `react/FilterBar/`. Moving them to a
+shared folder is a cheap follow-up; not done here to keep this diff about grouping.
+
+**Controlled** (`value` + `onChange(columnId | null)`): one id is easy for the host to hold, and
+the host needs it anyway for `useFilteredRows`.
+
+**Engine: grouping is a second, stable sort, in the Worker.** `sortOrder` gained a `within`
+order: the group column is sorted while ties keep their position in `within`, the user's sort.
+So rows come out grouped and sorted inside each group, and still stream: the first batch is the
+top of the first groups. The explicit index tie-break gave way to `Array#sort` stability (ES2019),
+which is what lets the two orders compose.
+
+- Groups are in **ascending order of their value**, empty last (`((NONE))`). Sorting by the
+  grouped column orders the groups in that direction instead.
+- "Same value" is `cellKey(column, cell)`, exported from core: exact text (no case or space
+  folding: `In progress` and `in progress` are two groups), numbers and dates by value, empty
+  per the filter rule. The table splits runs with the same function, so the two never disagree.
+- Orders are cached per group column + sort, like sort orders.
+
+**Protocol / hook:** the request carries `groupBy`. `useFilteredRows` takes `groupBy` and
+**returns** `groupBy`: the grouping its `rows` actually have. It lags the one asked for until the
+Worker's first batch. Without that, the table would draw sub-headers over rows that aren't
+grouped yet (thousands of one-row groups, for a frame). Hosts pass `visible.groupBy` to `Table`.
+
+**Table:** one `<tbody>` per group, starting with a `<th scope="rowgroup" colSpan>` row; the
+`<tbody>` gives assistive tech the grouping for free. The label is `position: sticky; left`, so
+it stays in view when a wide table scrolls sideways. Group headers don't stick vertically yet.
+
+**Measured** on the 10k set (Chrome, dev): grouping by Status gives 5 groups, in the expected
+order (checked against an independent sort of the raw JSON, with a budget sort inside groups).
+Grouping by Start date gives 2,700 groups (one per day) and settles in ~1.6 s: the same
+DOM-bound cost as sorting, which virtualisation addresses.
+
+Open, for review:
+
+- Dates group by exact day. Grouping by month or year is likely what users want for dates.
+- Collapsing groups, sticky group headers, aggregates beyond the count (sum of Budget).
+
+## 2026-12-02 — Review: group header fixes (same branch)
+
+- **Group labels painted over the column header** when scrolled under it: the label is
+  `position: sticky` (for sideways scrolling), so it's positioned like the sticky header cells and
+  came later in the DOM. The header cells now have `z-index: 1`, and the table root has
+  `isolation: isolate`. Without the isolation, that `z-index: 1` lifted the header over the
+  filter / group suggestion lists (also `z-index: 1`, earlier in the DOM). Contained, the table's
+  stacking can't reach anything outside it, ours or the host's.
+- **The empty group is labelled `((NONE))`** (was "No value", muted), styled like any other group.
+  Plain text rather than a muted style, so it reads as a group of its own, in line with `$NONE`.
+
 ## 2026-12-02 — Public demo on GitHub Pages (branch `demo`)
 
 The demo is built on our machine and committed. GitHub doesn't build it, so there's no Actions
@@ -380,8 +687,10 @@ workflow to maintain. Pages settings: **Deploy from a branch**, branch `demo`, f
 - `npm run build:pages` runs the same demo build as `build:demo`, but writes to `docs/` instead of
   `dist-demo/`. The output folder is the only difference.
 - The demo build uses `base: './'`. Asset URLs are relative, so the page works at
-  `/streak-filter/` with no repo name in the config. The library build keeps `/`.
+  `/streak-filter/` with no repo name in the config. (Merging `pr/sorting-grouping` made the
+  library relative too, for its worker URL, so the config now sets `base: './'` once for both.)
 - `demo/public/.nojekyll` gets copied into `docs/`. It tells Pages to skip Jekyll, which would
   hide any file whose name starts with `_`.
 - `docs/` is generated output, so ESLint and Prettier ignore it. It's committed only on `demo`. To
-  refresh the demo, rebase `demo`, run `npm run build:pages`, and commit `docs/`.
+  refresh the demo, merge the latest branch into `demo`, run `npm run build:pages`, and commit
+  `docs/`.

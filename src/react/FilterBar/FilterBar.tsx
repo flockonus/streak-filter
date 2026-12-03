@@ -51,6 +51,8 @@ export interface FilterBarProps {
   defaultFilters?: readonly Filter[] | undefined;
   /** Called with the filters to apply whenever they change. A chip being edited is left out. */
   onChange?: ((filters: Filter[]) => void) | undefined;
+  /** Shows a spinner at the end of the bar while results load (`useFilteredRows().filtering`). */
+  busy?: boolean | undefined;
   /** Extra class on the root element — the escape hatch for host styling. */
   className?: string | undefined;
 }
@@ -63,7 +65,13 @@ type Caret = number | 'end';
  * Chips, then the new filter being typed. One input edits one part of a draft at a time (see
  * barState.ts); ← → and Backspace cross part and chip boundaries as if the bar were text.
  */
-export function FilterBar({ columns, defaultFilters = [], onChange, className }: FilterBarProps) {
+export function FilterBar({
+  columns,
+  defaultFilters = [],
+  onChange,
+  busy = false,
+  className,
+}: FilterBarProps) {
   const listId = useId();
   const search = useMemo(() => createColumnSearch(columns), [columns]);
 
@@ -310,11 +318,24 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
         acceptHighlightedOperator();
       } else if (typed && !isFilterOperator(typed)) {
         // Anything else starts the value, under the default operator: `status` `d` → `Status: d`.
+        // Unless the column's type doesn't take it (a letter on a number): then it's dropped.
         const next = updateDraft(state, { operator: ':', value: typed + draft.value });
-        apply(goToPart(next, 'value'), 1);
+        const added = activeDraft(next).value.length - draft.value.length;
+        if (added > 0) apply(goToPart(next, 'value'), added);
       }
     } else {
-      setState(updateDraft(state, { value: text }));
+      // The value keeps only what its column type takes (see `updateDraft`). Dropped characters
+      // vanish where they were typed, and the caret stays where it was.
+      const next = updateDraft(state, { value: text });
+      const kept = activeDraft(next).value;
+      if (kept !== text) {
+        const input = event.target;
+        const dropped = text.length - kept.length;
+        const caret = Math.max(0, (input.selectionStart ?? text.length) - dropped);
+        input.value = kept;
+        input.setSelectionRange(caret, caret);
+      }
+      setState(next);
     }
   }
 
@@ -473,6 +494,10 @@ export function FilterBar({ columns, defaultFilters = [], onChange, className }:
             apply(goToPart(closeEdit(state), part), caret);
           }}
         />
+      </span>
+      {/* The slot is always there, so the spinner coming and going never moves the input. */}
+      <span className={styles.status}>
+        {busy && <span role="progressbar" aria-label="Filtering" className={styles.spinner} />}
       </span>
       <span className={styles.announce} aria-live="polite">
         {armedChip && `Press Backspace again to remove ${describe(armedChip)}`}

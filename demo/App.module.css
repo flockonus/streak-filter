@@ -17,3 +17,14 @@
   flex: 1;
   min-height: 0;
 }
+
+/* Row count and dataset loading state. */
+.footer {
+  margin: 0;
+  padding: 0.3em 0.75em;
+  font:
+    12px system-ui,
+    sans-serif;
+  color: #6b7280;
+  border-top: 1px solid #d1d5db;
+}

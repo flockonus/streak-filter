@@ -27,10 +27,10 @@ export default tseslint.config(
     },
   },
 
-  // React (library UI + demo). Core is excluded: no browser globals there.
+  // React (library UI + demo). Core and the Worker are excluded: no browser globals there.
   {
     files: ['src/**/*.{ts,tsx}', 'demo/**/*.{ts,tsx}'],
-    ignores: ['src/core/**'],
+    ignores: ['src/core/**', 'src/worker/**'],
     extends: [reactHooks.configs.flat['recommended-latest'], jsxA11y.flatConfigs.strict],
     languageOptions: { globals: globals.browser },
   },
@@ -39,8 +39,13 @@ export default tseslint.config(
 
   // 1. core is the engine: plain TS, no React, no CSS, no UI code. It must be able to run
   //    in a Web Worker or on a server. (tsconfig.core.json also withholds the DOM lib.)
+  //    The Worker entry follows the same rules, with Worker globals.
   {
-    files: ['src/core/**/*.ts'],
+    files: ['src/worker/**/*.ts'],
+    languageOptions: { globals: globals.worker },
+  },
+  {
+    files: ['src/core/**/*.ts', 'src/worker/**/*.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -65,7 +70,7 @@ export default tseslint.config(
   // 2. The library never reaches into the demo.
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/core/**'],
+    ignores: ['src/core/**', 'src/worker/**'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -102,7 +107,7 @@ export default tseslint.config(
 
   // Node-side config files.
   {
-    files: ['vite.config.ts', 'eslint.config.js'],
+    files: ['vite.config.ts', 'eslint.config.js', 'scripts/**/*.ts'],
     languageOptions: { globals: globals.node },
   },
   {

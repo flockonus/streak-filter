@@ -10,5 +10,11 @@
     "plugins": [],
     "tsBuildInfoFile": null
   },
-  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.bench.ts", "src/test"]
+  "exclude": [
+    "src/worker",
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "src/**/*.bench.ts",
+    "src/test"
+  ]
 }

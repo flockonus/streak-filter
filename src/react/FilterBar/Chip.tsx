@@ -12,11 +12,13 @@ export interface ChipProps {
   leaving?: boolean;
   onLeft?: () => void;
   onRemove: () => void;
+  /** The × button's name. Defaults to "Remove filter …". */
+  removeLabel?: string | undefined;
   /** The chip's parts: segments, or the live draft while editing. */
   children: ReactNode;
 }
 
-/** A `[column, operator, value]` filter in the bar, with a remove button. */
+/** A `[column, operator, value]` filter in the bar (or the group-by column), with a remove button. */
 export function Chip({
   label,
   editing,
@@ -24,6 +26,7 @@ export function Chip({
   leaving = false,
   onLeft,
   onRemove,
+  removeLabel = `Remove filter ${label}`,
   children,
 }: ChipProps) {
   return (
@@ -41,7 +44,7 @@ export function Chip({
       <button
         type="button"
         tabIndex={-1}
-        aria-label={`Remove filter ${label}`}
+        aria-label={removeLabel}
         className={styles.remove}
         onMouseDown={(event) => {
           event.preventDefault(); // keep focus in the bar

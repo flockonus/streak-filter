@@ -27,6 +27,7 @@
     "build": "vite build && tsc -p tsconfig.build.json",
     "build:demo": "vite build --mode demo",
     "build:pages": "vite build --mode demo --outDir ../docs",
+    "demo:data": "node scripts/generate-demo-data.ts",
     "preview:demo": "vite preview --mode demo",
     "typecheck": "tsc -b",
     "lint": "eslint . --max-warnings=0",
@@ -45,6 +46,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@eslint/js": "^9.39.5",
+    "@faker-js/faker": "^10.6.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",

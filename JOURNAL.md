@@ -549,3 +549,132 @@ results didn't line up with what one expected from the data. Replaced by a fixed
 Verified in the browser on the 10k set: four chips (`Budget > 10000000`, `Start date: 2027-0`,
 `Start date ~ Jun`, `Project name ! harbor view tower`) give 847 rows, the same rows in the same
 order as an independent check written in the page against the raw JSON.
+
+## 2026-12-02 — Sorting, in the Worker (branch `pr/sorting-grouping`)
+
+Click a column header to sort: descending → ascending → none, one column at a time. Natural order
+(the order of `rows`) to start with. Every type sorts.
+
+**Sorting runs in the Worker, as part of the filter request.** Why:
+
+- Cost. Measured in Node on the 10k demo data: a text column takes ~12 ms at 10k rows and
+  ~116 ms at 100k (`Intl.Collator`); numbers ~2 ms / ~20 ms. 116 ms on the main thread is a
+  dropped-frames click; in the Worker it's invisible.
+- It's the backend's job in the real product, and the Worker stands in for the backend.
+- It keeps streaming. The worker computes a **sort order** (a `Uint32Array` permutation of row
+  indices, `core/engine/order.ts`) and the filter scan walks rows in that order, so batches
+  come out already sorted and the first batch is the top of the table. No protocol change beyond
+  `sort` on the request; results are still transferred indices.
+- Orders are **cached** per `column + direction` until the dataset changes, so typing filters
+  under an active sort doesn't re-sort.
+
+**Order rules** (`sortOrder`): text by `Intl.Collator` in the default locale (the worker's, which
+is the browser's), with `numeric: true` so `Tower 2` < `Tower 10`; numbers and dates by value.
+Empty cells (same rule as filtering: `null`, missing, blank text; also a non-number in a number
+or date column) go **last in both directions**. Ties keep natural order in both directions
+(explicit index tie-break; since revised to rely on `Array#sort` stability, see Grouping).
+
+**Model in core** (`core/sort.ts`): `Sort { columnId, direction }`, `null` for none, and
+`nextSort(current, columnId)` for the click cycle. Pure, so a host rendering its own headers gets
+the same behaviour.
+
+**API.**
+
+- `Table` is controlled: `sort` + `onSortChange`. Without `onSortChange` the headers are plain
+  (no buttons), so a read-only table stays as it was. Controlled because the host already holds
+  the sort to pass it to the hook; `Table` only shows `rows` in the order given.
+- `useFilteredRows` takes `sort`. The Worker now starts when there are filters _or_ a sort.
+  The name stays (it would be `useVisibleRows` now); renaming is cheap if wanted.
+- Wiring, as in the demo: `Table onSortChange` → state → `useFilteredRows({ …, sort })`.
+
+**Header.** Title, then the type below it (smaller, muted). The ▼ / ▲ sits on the right, centred
+across both lines (a two-row grid). It's drawn by CSS from the `<th>`'s `aria-sort`, so the
+state lives in one attribute, and with empty alt text (`content: '▼' / ''`) screen readers hear
+`aria-sort`, not a glyph. The arrow's slot is always there (hidden when unsorted), so sorting
+never changes a column's width. A sortable header is a full-size `<button>` (the cell padding
+moved onto it).
+
+**Bug fixed in the hook** (found while verifying): after going back to natural order, the hook
+still held the last Worker result, and the next request showed _that_ until its first batch (a
+flash of an older sort, or of old filter results after clearing the bar). Natural order now drops
+the held result.
+
+**Measured** (Chrome, dev server, 10k rows, sort with no filters): the Worker part is ~12 ms, but
+a click takes ~1.6 s to settle, with main-thread long tasks up to ~440 ms. That's React and the
+DOM, not sorting. Streaming makes it worse for a re-sort: the table goes 10k → 1k → … → 10k
+rows, unmounting and remounting ~9k `<tr>`. Applying only the final batch (tried, not kept)
+settles in ~0.6 s; the long tasks remain (moving 10k keyed rows). Virtualising the table fixes
+both: only the visible rows render, and the first sorted batch is exactly what's visible.
+
+## 2026-12-02 — Sort cycle revised: ascending first, ▼ (same branch)
+
+Revised on review. This replaces "descending → ascending → none" above. The first click sorts
+**ascending** (smallest first) and shows **▼**; the second sorts descending and shows ▲; the
+third goes back to natural order. Clicking another column starts it at ascending. The glyph
+follows the reading direction of the values (they grow downwards), so ▼ means ascending here.
+Only `nextSort` and the two CSS rules changed; the Worker and `aria-sort` values are untouched.
+
+## 2026-12-02 — Grouping (same branch)
+
+Rows with the same value in one column are shown together, each run under a sub-header with
+the value and its row count. One column at most.
+
+**Input: `GroupBar`, its own line right under the filter bar.** Kept apart from the filters so
+the two aren't confused. It looks like the filter bar (its root `composes` the bar's root, input
+and live-region classes) and finds columns the same way as the bar's column step: type to search
+(same `createColumnSearch`, typos forgiven), ↑ ↓ wrap, ↓ or a click on an empty input browses
+every column, Enter / Tab accept (Tab only when there's a match), Escape closes then clears.
+Differences, deliberate: `:` and operators aren't accept keys (there's no operator step), and
+accepting **replaces** the current column. The column shows as "Group by [Status ×]", using the
+filter `Chip`; clicking its title reopens the list. Backspace at the start of the input selects
+the chip, a second removes it, as for filter chips; × removes in one click. `Chip` gained
+`removeLabel` ("Stop grouping by Status").
+
+`GroupBar` reuses `Chip`, `Listbox` and `ColumnOption` from `react/FilterBar/`. Moving them to a
+shared folder is a cheap follow-up; not done here to keep this diff about grouping.
+
+**Controlled** (`value` + `onChange(columnId | null)`): one id is easy for the host to hold, and
+the host needs it anyway for `useFilteredRows`.
+
+**Engine: grouping is a second, stable sort, in the Worker.** `sortOrder` gained a `within`
+order: the group column is sorted while ties keep their position in `within`, the user's sort.
+So rows come out grouped and sorted inside each group, and still stream: the first batch is the
+top of the first groups. The explicit index tie-break gave way to `Array#sort` stability (ES2019),
+which is what lets the two orders compose.
+
+- Groups are in **ascending order of their value**, empty last (`((NONE))`). Sorting by the
+  grouped column orders the groups in that direction instead.
+- "Same value" is `cellKey(column, cell)`, exported from core: exact text (no case or space
+  folding: `In progress` and `in progress` are two groups), numbers and dates by value, empty
+  per the filter rule. The table splits runs with the same function, so the two never disagree.
+- Orders are cached per group column + sort, like sort orders.
+
+**Protocol / hook:** the request carries `groupBy`. `useFilteredRows` takes `groupBy` and
+**returns** `groupBy`: the grouping its `rows` actually have. It lags the one asked for until the
+Worker's first batch. Without that, the table would draw sub-headers over rows that aren't
+grouped yet (thousands of one-row groups, for a frame). Hosts pass `visible.groupBy` to `Table`.
+
+**Table:** one `<tbody>` per group, starting with a `<th scope="rowgroup" colSpan>` row; the
+`<tbody>` gives assistive tech the grouping for free. The label is `position: sticky; left`, so
+it stays in view when a wide table scrolls sideways. Group headers don't stick vertically yet.
+
+**Measured** on the 10k set (Chrome, dev): grouping by Status gives 5 groups, in the expected
+order (checked against an independent sort of the raw JSON, with a budget sort inside groups).
+Grouping by Start date gives 2,700 groups (one per day) and settles in ~1.6 s: the same
+DOM-bound cost as sorting, which virtualisation addresses.
+
+Open, for review:
+
+- Dates group by exact day. Grouping by month or year is likely what users want for dates.
+- Collapsing groups, sticky group headers, aggregates beyond the count (sum of Budget).
+
+## 2026-12-02 — Review: group header fixes (same branch)
+
+- **Group labels painted over the column header** when scrolled under it: the label is
+  `position: sticky` (for sideways scrolling), so it's positioned like the sticky header cells and
+  came later in the DOM. The header cells now have `z-index: 1`, and the table root has
+  `isolation: isolate`. Without the isolation, that `z-index: 1` lifted the header over the
+  filter / group suggestion lists (also `z-index: 1`, earlier in the DOM). Contained, the table's
+  stacking can't reach anything outside it, ours or the host's.
+- **The empty group is labelled `((NONE))`** (was "No value", muted), styled like any other group.
+  Plain text rather than a muted style, so it reads as a group of its own, in line with `$NONE`.

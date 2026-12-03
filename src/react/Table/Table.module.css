@@ -1,6 +1,9 @@
 @layer streak-filter {
   .root {
     composes: theme from '../../styles/theme.module.css';
+    /* Keeps the z-index below (header over group labels) inside the table, so it never lifts
+       the header over anything outside: the bars' suggestion lists, or the host's popups. */
+    isolation: isolate;
     overflow: auto;
     background: var(--_bg);
   }
@@ -22,8 +25,70 @@
   .header {
     position: sticky;
     top: 0;
+    /* Above the group labels, which are positioned too (sticky) and would paint over it. */
+    z-index: 1;
+    /* The padding moves to `.label`, so a sortable header is clickable edge to edge. */
+    padding: 0;
     font-weight: 600;
     background: var(--_bg-muted);
+  }
+
+  /* Title over type, with the sort arrow to the right, centred on both lines. */
+  .label {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    column-gap: 0.4em;
+    align-items: center;
+    width: 100%;
+    padding: 0.4em 0.75em;
+    text-align: inherit;
+  }
+
+  .sortable {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .sortable:focus-visible {
+    outline: 2px solid var(--_accent);
+    outline-offset: -2px;
+  }
+
+  .title {
+    grid-column: 1;
+  }
+
+  .type {
+    grid-column: 1;
+    font-size: 0.85em;
+    font-weight: 400;
+    color: var(--_fg-muted);
+  }
+
+  .arrow {
+    grid-area: 1 / 2 / span 2;
+    font-size: 0.75em;
+  }
+
+  /* Always takes its width (hidden when unsorted), so sorting never shifts a column. The empty
+     alt text keeps it silent: `aria-sort` already says it. */
+  .arrow::before {
+    content: '▼' / '';
+    visibility: hidden;
+  }
+
+  /* ▼ ascending (smallest first, the first click), ▲ descending. */
+  [aria-sort='ascending'] .arrow::before {
+    visibility: visible;
+  }
+
+  [aria-sort='descending'] .arrow::before {
+    content: '▲' / '';
+    visibility: visible;
   }
 
   .numeric {
@@ -35,5 +100,31 @@
   .cell:empty::after {
     content: '–' / '';
     color: var(--_fg-muted);
+  }
+
+  /* Group sub-header: the value and its row count, spanning the row. */
+  .group {
+    padding: 0.6em 0.75em 0.3em;
+    font-weight: 600;
+    text-align: start;
+    white-space: nowrap;
+    background: var(--_bg);
+    border-bottom: 1px solid var(--_border);
+  }
+
+  /* Stays in view while a wide table scrolls sideways. */
+  .groupLabel {
+    position: sticky;
+    left: 0.75em;
+    display: inline-flex;
+    gap: 0.6em;
+    align-items: baseline;
+  }
+
+  .groupCount {
+    font-size: 0.85em;
+    font-weight: 400;
+    color: var(--_fg-muted);
+    font-variant-numeric: tabular-nums;
   }
 }

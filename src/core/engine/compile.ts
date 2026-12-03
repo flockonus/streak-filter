@@ -57,7 +57,8 @@ export function compileFilters(columns: readonly Column[], filters: readonly Fil
   return (row) => allOf.every((test) => test(row)) && !reject.some((test) => test(row));
 }
 
-function isEmpty(cell: Cell): boolean {
+/** `null`, a missing key, or blank text. Sorting uses the same rule (empties go last). */
+export function isEmpty(cell: Cell): boolean {
   return cell == null || (typeof cell === 'string' && cell.trim() === '');
 }
 

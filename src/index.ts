@@ -5,10 +5,16 @@
  * The framework-free engine is available on its own as `streak-filter/core`.
  */
 export { FilterBar } from './react/FilterBar/FilterBar.js';
-export type { FilterBarProps } from './react/FilterBar/FilterBar.js';
+export type { FilterBarHandle, FilterBarProps } from './react/FilterBar/FilterBar.js';
 export { GroupBar } from './react/GroupBar/GroupBar.js';
 export type { GroupBarProps } from './react/GroupBar/GroupBar.js';
+export { Pager } from './react/Pager/Pager.js';
+export type { PagerProps } from './react/Pager/Pager.js';
 export { Table } from './react/Table/Table.js';
 export type { TableProps } from './react/Table/Table.js';
-export { useFilteredRows } from './react/useFilteredRows.js';
-export type { FilteredRows, UseFilteredRowsOptions } from './react/useFilteredRows.js';
+export { useFilteredRows, WORKER_DONE, WORKER_FIRST_BATCH } from './react/useFilteredRows.js';
+export type {
+  FilteredRows,
+  UseFilteredRowsOptions,
+  WorkerTiming,
+} from './react/useFilteredRows.js';

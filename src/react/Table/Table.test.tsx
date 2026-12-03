@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { Column, Row, Sort } from '../../core/index.js';
+import type { Column, Filter, Row, Sort } from '../../core/index.js';
 import { Table } from './Table.js';
 
 const columns: Column[] = [
@@ -80,5 +80,152 @@ describe('Table', () => {
     expect(headers).toEqual(['52', '((NONE))1']); // value, then count
     const groups = screen.getAllByRole('rowgroup').slice(1); // after <thead>
     expect(groups.map((group) => within(group).getAllByRole('row').length)).toEqual([3, 2]);
+  });
+
+  describe('with pageSize', () => {
+    const many: Row[] = Array.from({ length: 5 }, (_, index) => ({
+      id: `r${index}`,
+      values: { name: `Row ${index}`, budget: index < 3 ? 1 : 2 },
+    }));
+    const names = () =>
+      screen
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).queryAllByRole('cell')[0]?.textContent)
+        .filter(Boolean);
+
+    it('draws only the rows of the page, the last page possibly short', () => {
+      const { rerender } = render(<Table columns={columns} rows={many} pageSize={2} page={1} />);
+      expect(names()).toEqual(['Row 2', 'Row 3']);
+      rerender(<Table columns={columns} rows={many} pageSize={2} page={2} />);
+      expect(names()).toEqual(['Row 4']);
+      rerender(<Table columns={columns} rows={many} pageSize={2} page={9} />); // clamped
+      expect(names()).toEqual(['Row 4']);
+    });
+
+    it('counts whole groups and repeats a header cut by the page break as continued', () => {
+      render(
+        <Table columns={columns} rows={many} groupBy="budget" pageSize={2} page={1} locale="en" />,
+      );
+      const headers = screen.getAllByRole('rowheader').map((th) => th.textContent);
+      expect(headers).toEqual(['13 · continued', '22']);
+      expect(names()).toEqual(['Row 2', 'Row 3']);
+    });
+  });
+
+  describe('collapsible groups', () => {
+    const many: Row[] = Array.from({ length: 5 }, (_, index) => ({
+      id: `r${index}`,
+      values: { name: `Row ${index}`, budget: index < 3 ? 1 : 2 },
+    }));
+    const names = () =>
+      screen
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).queryAllByRole('cell')[0]?.textContent)
+        .filter(Boolean);
+
+    it('makes headers toggles that ask to collapse and expand their group', async () => {
+      const onChange = vi.fn<(ids: readonly string[]) => void>();
+      const { rerender } = render(
+        <Table columns={columns} rows={many} groupBy="budget" onCollapsedGroupsChange={onChange} />,
+      );
+      const first = screen.getByRole('button', { name: /^1/ });
+      expect(first).toHaveAttribute('aria-expanded', 'true');
+      await userEvent.click(first);
+      expect(onChange).toHaveBeenLastCalledWith(['number:1']);
+
+      rerender(
+        <Table
+          columns={columns}
+          rows={many}
+          groupBy="budget"
+          collapsedGroups={['number:1']}
+          onCollapsedGroupsChange={onChange}
+        />,
+      );
+      expect(screen.getByRole('button', { name: /^1/ })).toHaveAttribute('aria-expanded', 'false');
+      expect(names()).toEqual(['Row 3', 'Row 4']); // the collapsed group shows its header only
+      await userEvent.click(screen.getByRole('button', { name: /^1/ }));
+      expect(onChange).toHaveBeenLastCalledWith([]);
+    });
+
+    it('counts pages in shown rows, and follows a continued header back to its first page', async () => {
+      const onPageChange = vi.fn<(page: number) => void>();
+      render(
+        <Table
+          columns={columns}
+          rows={many}
+          groupBy="budget"
+          pageSize={2}
+          page={1}
+          onPageChange={onPageChange}
+          onCollapsedGroupsChange={vi.fn()}
+        />,
+      );
+      expect(names()).toEqual(['Row 2', 'Row 3']);
+      await userEvent.click(screen.getByRole('button', { name: /continued/ }));
+      expect(onPageChange).toHaveBeenLastCalledWith(0);
+    });
+  });
+
+  describe('open cells', () => {
+    const cell = (text: string) => screen.getByRole('cell', { name: text });
+
+    it('opens a clicked cell as a read-only field with the whole value', async () => {
+      render(<Table columns={columns} rows={rows} locale="en-US" />);
+      await userEvent.click(cell('Harbor View Tower'));
+      const field = screen.getByRole('textbox', { name: 'Project name' });
+      expect(field).toHaveValue('Harbor View Tower');
+      expect(field).toHaveAttribute('readonly');
+      expect(field).toHaveFocus();
+    });
+
+    it('keeps one open at a time, closed by Escape or a press outside', async () => {
+      render(
+        <>
+          <Table columns={columns} rows={rows} locale="en-US" />
+          <button type="button">Outside</button>
+        </>,
+      );
+      const open = () =>
+        screen.queryAllByRole('textbox').map((field) => field.getAttribute('aria-label'));
+      await userEvent.click(cell('Harbor View Tower'));
+      await userEvent.click(cell('Mar 10, 2025')); // moves the view
+      expect(open()).toEqual(['Start date']);
+
+      await userEvent.keyboard('{Escape}');
+      expect(open()).toEqual([]);
+      await userEvent.click(cell('Harbor View Tower'));
+      await userEvent.click(screen.getByRole('button', { name: 'Outside' }));
+      expect(open()).toEqual([]);
+    });
+
+    it('does not open an empty cell', async () => {
+      render(<Table columns={columns} rows={rows} />);
+      const empty = screen.getAllByRole('cell').find((td) => td.textContent === '');
+      if (!empty) throw new Error('No empty cell');
+      await userEvent.click(empty);
+      expect(screen.queryAllByRole('textbox')).toHaveLength(0);
+    });
+
+    it('offers ➕ on text cells only, asking for an "equals" filter', async () => {
+      const onAddFilter = vi.fn<(filter: Filter) => void>();
+      render(<Table columns={columns} rows={rows} locale="en-US" onAddFilter={onAddFilter} />);
+      await userEvent.click(cell('48,500,000'));
+      expect(screen.queryByRole('button', { name: /to filter/ })).not.toBeInTheDocument();
+
+      await userEvent.click(cell('Harbor View Tower'));
+      const add = screen.getByRole('button', {
+        name: 'Add Project name: Harbor View Tower to filter',
+      });
+      expect(add).toHaveAttribute('title', 'Add to filter');
+      await userEvent.click(add);
+      expect(onAddFilter).toHaveBeenCalledWith({
+        columnId: 'name',
+        operator: ':',
+        value: 'Harbor View Tower',
+      });
+    });
   });
 });

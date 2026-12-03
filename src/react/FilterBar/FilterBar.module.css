@@ -15,6 +15,16 @@
     border-color: var(--_accent);
   }
 
+  /* What the line is for, at its start. One width for the filter and group bars, so what
+     follows lines up from one to the other. */
+  .label {
+    flex: none;
+    width: 5.25em;
+    font-weight: 500;
+    color: var(--_fg-muted);
+    cursor: text;
+  }
+
   /* The new filter being typed after the last chip; takes the rest of the line. */
   .tail {
     display: flex;
@@ -44,19 +54,13 @@
     color: var(--_fg-muted);
   }
 
-  /* Spinner slot, at the end of the line. */
-  .status {
+  /* At the end of the line; the input before it shrinks to make room, so nothing moves.
+     Fades in only past 150 ms, so fast filters don't flash it on every keystroke. */
+  .spinner {
     flex: none;
     align-self: center;
     width: 1em;
     height: 1em;
-  }
-
-  /* Fades in only past 150 ms, so fast filters don't flash it on every keystroke. */
-  .spinner {
-    display: block;
-    width: 100%;
-    height: 100%;
     border: 2px solid var(--_border);
     border-top-color: var(--_accent);
     border-radius: 50%;

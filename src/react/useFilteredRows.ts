@@ -31,6 +31,10 @@ export interface FilteredRows {
  *
  * While a new request runs, the previous results stay on screen until its first batch arrives;
  * from then on the list only grows. Batches are applied at most once per animation frame.
+ *
+ * Each request leaves two User Timing measures (DevTools → Performance → Timings), from the
+ * request to its first batch and to its last: {@link WORKER_FIRST_BATCH} and
+ * {@link WORKER_DONE}, whose `detail` is a {@link WorkerTiming}. Nothing goes to the console.
  */
 export function useFilteredRows({
   columns,
@@ -74,6 +78,19 @@ export function useFilteredRows({
     filtering: result.request !== request || !result.done,
     groupBy: result.request.groupBy,
   };
+}
+
+/** User Timing measure: from posting a request to its first batch arriving. */
+export const WORKER_FIRST_BATCH = 'streak-filter: worker first batch';
+/** User Timing measure: from posting a request to its last batch arriving. */
+export const WORKER_DONE = 'streak-filter: worker done';
+
+/** The `detail` of the Worker measures. */
+export interface WorkerTiming {
+  /** Rows matched so far (all of them, for {@link WORKER_DONE}). */
+  matched: number;
+  /** Rows in the dataset. */
+  total: number;
 }
 
 type Request = Omit<UseFilteredRowsOptions, 'sort' | 'groupBy'> & {
@@ -121,17 +138,25 @@ function createFilterClient(): FilterClient {
         sent = { columns, rows };
       }
       const id = ++latest;
+      const posted = performance.now();
       post({ type: 'filter', id, filters, sort, groupBy });
 
       const matches: Row[] = [];
       let done = false;
       let frame = 0;
+      let batches = 0;
+      const measure = (name: string) => {
+        const detail: WorkerTiming = { matched: matches.length, total: rows.length };
+        performance.measure(name, { start: posted, detail });
+      };
       onBatch = (batch) => {
         if (batch.id !== id) return; // an answer to a superseded request
         for (const index of batch.indices) {
           const row = rows[index];
           if (row) matches.push(row);
         }
+        if (++batches === 1) measure(WORKER_FIRST_BATCH);
+        if (batch.done) measure(WORKER_DONE);
         done = batch.done;
         frame ||= requestAnimationFrame(() => {
           frame = 0;

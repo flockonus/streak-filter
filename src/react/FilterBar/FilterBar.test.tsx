@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createRef } from 'react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { Column, Filter } from '../../core/index.js';
-import { FilterBar } from './FilterBar.js';
+import { FilterBar, type FilterBarHandle } from './FilterBar.js';
 
 const columns: Column[] = [
   { id: 'status', title: 'Status', type: 'text' },
@@ -161,7 +162,8 @@ describe('FilterBar — column autocomplete', () => {
   it('lets Tab leave the bar when there is no column to accept', async () => {
     const { user, input } = setup();
     await user.type(input, 'zzz{Tab}');
-    expect(screen.getByRole('button', { name: 'Outside' })).toHaveFocus();
+    // On to the next stop: ℹ️, the bar's last.
+    expect(screen.getByRole('button', { name: 'Filter help' })).toHaveFocus();
   });
 
   it('accepts a column on click', async () => {
@@ -605,5 +607,77 @@ describe('FilterBar — $SET and $NONE', () => {
     expect(onChange).not.toHaveBeenCalled(); // same filters as before
     const groups = screen.getAllByRole('group', { hidden: true });
     expect(groups.map((g) => g.hasAttribute('data-leaving'))).toEqual([true, false]);
+  });
+});
+
+describe('FilterBar — addFilter (from outside the bar)', () => {
+  function setupWithHandle(defaultFilters: Filter[] = []) {
+    const handle = createRef<FilterBarHandle>();
+    const onChange = vi.fn<(filters: Filter[]) => void>();
+    render(
+      <FilterBar
+        ref={handle}
+        columns={columns}
+        defaultFilters={defaultFilters}
+        onChange={onChange}
+      />,
+    );
+    const add = (filter: Filter) => {
+      act(() => {
+        handle.current?.addFilter(filter);
+      });
+    };
+    return { add, applied: () => onChange.mock.lastCall?.[0] };
+  }
+
+  it('adds a chip as if typed, and applies it', () => {
+    const { add, applied } = setupWithHandle([bigBudget]);
+    add(inProgress);
+    expect(chip('Status equals In progress')).toBeInTheDocument();
+    expect(applied()).toEqual([bigBudget, inProgress]);
+  });
+
+  it('changes nothing for a filter the bar already has, in any case', () => {
+    const { add, applied } = setupWithHandle([inProgress]);
+    add({ ...inProgress, value: 'in PROGRESS' });
+    expect(screen.getAllByRole('group')).toHaveLength(1);
+    expect(applied()).toBeUndefined(); // never changed
+  });
+
+  it('knocks out what it conflicts with, and a ! on the same value', async () => {
+    const { add, applied } = setupWithHandle([
+      { columnId: 'status', operator: '$NONE', value: '' },
+      { columnId: 'status', operator: '!', value: 'Done' },
+    ]);
+    add({ columnId: 'status', operator: ':', value: 'Done' });
+    await waitFor(() => {
+      expect(applied()).toEqual([{ columnId: 'status', operator: ':', value: 'Done' }]);
+    });
+  });
+});
+
+describe('FilterBar help', () => {
+  // Focus going back to ℹ️ on close is the browser's job (checked there; happy-dom doesn't).
+  it('opens a cheat sheet from ℹ️ as a modal, closed by its ✕', async () => {
+    const { user } = setup();
+    const help = screen.getByRole('button', { name: 'Filter help' });
+    await user.click(help);
+    const sheet = screen.getByRole('dialog', { name: 'Filters at a glance' });
+    expect(sheet).toHaveAttribute('open');
+    expect(within(sheet).getByRole('heading', { name: 'Operators' })).toBeInTheDocument();
+
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+    expect(sheet).not.toHaveAttribute('open');
+  });
+
+  it('leaves ℹ️ out with help={false}', () => {
+    render(<FilterBar columns={columns} help={false} />);
+    expect(screen.queryByRole('button', { name: 'Filter help' })).not.toBeInTheDocument();
+  });
+
+  it('names the line with a "Filter" label, which focuses the new-filter input', async () => {
+    const { user, input } = setup([inProgress]);
+    await user.click(screen.getByText('Filter'));
+    expect(input).toHaveFocus();
   });
 });

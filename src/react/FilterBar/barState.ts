@@ -183,6 +183,33 @@ export function commit(state: BarState): BarState {
   };
 }
 
+/**
+ * A finished filter from outside the bar (a table cell's ➕), placed as if typed and committed:
+ * after the chips, leaving the draft being typed alone. It knocks out what it conflicts with,
+ * and, for `:`, a `!` on the same value (together they'd match nothing). Adding a filter the bar
+ * already has (same column, operator and value, any case) changes nothing.
+ */
+export function addFilter(
+  state: BarState,
+  column: Column,
+  operator: FilterOperator,
+  value: string,
+): BarState {
+  const draft = { ...emptyDraft, column, query: column.title, operator, value };
+  const placed = toChip(draft, state.nextKey);
+  if (!placed) return state;
+  const same = (chip: Chip, op: FilterOperator) =>
+    !chip.leaving &&
+    chip.column.id === column.id &&
+    chip.operator === op &&
+    chip.value.toLowerCase() === placed.value.toLowerCase();
+  if (state.chips.some((chip) => same(chip, operator))) return state;
+  const chips = knockOut([...state.chips, placed], placed).map((chip) =>
+    operator === ':' && same(chip, '!') ? { ...chip, leaving: true as const } : chip,
+  );
+  return { ...state, chips, nextKey: state.nextKey + 1 };
+}
+
 /** Escape: an edited chip reverts; the tail is cleared. */
 export function cancel(state: BarState): BarState {
   return state.edit ? { ...state, edit: null } : { ...state, tail: emptyDraft };

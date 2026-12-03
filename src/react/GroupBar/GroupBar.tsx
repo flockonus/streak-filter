@@ -28,6 +28,7 @@ const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
  */
 export function GroupBar({ columns, value, onChange, className }: GroupBarProps) {
   const listId = useId();
+  const inputId = useId();
   const search = useMemo(() => createColumnSearch(columns), [columns]);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -90,37 +91,38 @@ export function GroupBar({ columns, value, onChange, className }: GroupBarProps)
 
   return (
     <div role="group" aria-label="Group boxes" className={cx(styles.root, className)}>
+      <label htmlFor={inputId} className={styles.label}>
+        Group by
+      </label>
       {grouped && (
-        <>
-          <span className={styles.label}>Group by</span>
-          <Chip
-            label={`Grouped by ${grouped.title}`}
-            removeLabel={`Stop grouping by ${grouped.title}`}
-            editing={false}
-            selected={armed}
-            onRemove={remove}
+        <Chip
+          label={`Grouped by ${grouped.title}`}
+          removeLabel={`Stop grouping by ${grouped.title}`}
+          editing={false}
+          selected={armed}
+          onRemove={remove}
+        >
+          {/* Clicking the column shows the list, to pick another. */}
+          <button
+            type="button"
+            tabIndex={-1}
+            className={styles.column}
+            onMouseDown={(event) => {
+              event.preventDefault(); // keep focus where it is; onClick moves it
+            }}
+            onClick={() => {
+              inputRef.current?.focus();
+              browse();
+            }}
           >
-            {/* Clicking the column shows the list, to pick another. */}
-            <button
-              type="button"
-              tabIndex={-1}
-              className={styles.column}
-              onMouseDown={(event) => {
-                event.preventDefault(); // keep focus where it is; onClick moves it
-              }}
-              onClick={() => {
-                inputRef.current?.focus();
-                browse();
-              }}
-            >
-              {grouped.title}
-            </button>
-          </Chip>
-        </>
+            {grouped.title}
+          </button>
+        </Chip>
       )}
       <span className={styles.field}>
         <input
           ref={inputRef}
+          id={inputId}
           role="combobox"
           aria-label="Group by column"
           aria-autocomplete="list"
@@ -128,7 +130,7 @@ export function GroupBar({ columns, value, onChange, className }: GroupBarProps)
           aria-controls={listVisible ? listId : undefined}
           aria-activedescendant={listVisible ? optionId(listId, activeIndex) : undefined}
           className={styles.input}
-          placeholder={grouped ? '' : 'Group by column…'}
+          placeholder={grouped ? '' : 'Choose a column…'}
           autoComplete="off"
           spellCheck={false}
           value={query}

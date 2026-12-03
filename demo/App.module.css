@@ -1,14 +1,20 @@
-/* 20% of the viewport on every side; the panel takes whatever is left, at any width. */
+/* A margin of the viewport around the panel, which takes whatever is left at any width; the
+   demo data controls sit in the bottom margin. */
 .page {
   box-sizing: border-box;
+  display: grid;
+  /* minmax(0, …) on both axes: the panel takes the page's size, not its wide table's. */
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
   height: 100dvh;
-  padding: 5dvh 5vw;
+  padding: 5dvh 1vw 2dvh;
 }
 
 .panel {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  min-height: 0;
   border: 1px solid #d1d5db;
 }
 
@@ -18,10 +24,11 @@
   min-height: 0;
 }
 
-/* Row count and dataset loading state. */
+/* The pager, on the left. */
 .footer {
-  margin: 0;
-  padding: 0.3em 0.75em;
+  display: flex;
+  align-items: center;
+  padding: 0.5em 0.75em;
   font:
     12px system-ui,
     sans-serif;

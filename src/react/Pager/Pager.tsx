@@ -139,10 +139,14 @@ function hasModifier(event: KeyboardEvent): boolean {
   return event.altKey || event.ctrlKey || event.metaKey;
 }
 
-/** Keys typed here are text, not shortcuts: fields, selects and editable content. */
+/**
+ * Keys typed here are text, not shortcuts: fields, selects and editable content. Read-only
+ * fields (a table's open cell) take no typing, so the shortcuts still work there.
+ */
 function isTypingInto(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
-    (target.isContentEditable || target.matches('input, textarea, select'))
+    (target.isContentEditable ||
+      target.matches('input:not([readonly]), textarea:not([readonly]), select'))
   );
 }

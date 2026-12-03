@@ -5,7 +5,7 @@
  * The framework-free engine is available on its own as `streak-filter/core`.
  */
 export { FilterBar } from './react/FilterBar/FilterBar.js';
-export type { FilterBarProps } from './react/FilterBar/FilterBar.js';
+export type { FilterBarHandle, FilterBarProps } from './react/FilterBar/FilterBar.js';
 export { GroupBar } from './react/GroupBar/GroupBar.js';
 export type { GroupBarProps } from './react/GroupBar/GroupBar.js';
 export { Pager } from './react/Pager/Pager.js';

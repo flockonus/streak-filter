@@ -2,6 +2,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -10,6 +11,7 @@ import {
   type FocusEvent,
   type InputHTMLAttributes,
   type KeyboardEvent,
+  type Ref,
 } from 'react';
 import {
   createColumnSearch,
@@ -23,6 +25,7 @@ import { cx } from '../cx.js';
 import {
   acceptColumn,
   activeDraft,
+  addFilter,
   appliedFilters,
   cancel,
   chipBeforeDraft,
@@ -55,6 +58,17 @@ export interface FilterBarProps {
   busy?: boolean | undefined;
   /** Extra class on the root element — the escape hatch for host styling. */
   className?: string | undefined;
+  /** For adding filters from elsewhere, e.g. `Table`'s `onAddFilter`. */
+  ref?: Ref<FilterBarHandle> | undefined;
+}
+
+export interface FilterBarHandle {
+  /**
+   * Adds a finished chip, as if typed: it knocks out filters it conflicts with (and, for `:`, a
+   * `!` on the same value), then `onChange` reports the new filters. A filter the bar already
+   * has, or one on an unknown column, changes nothing.
+   */
+  addFilter: (filter: Filter) => void;
 }
 
 type Target = 'tail' | 'edit';
@@ -71,11 +85,22 @@ export function FilterBar({
   onChange,
   busy = false,
   className,
+  ref,
 }: FilterBarProps) {
   const listId = useId();
   const search = useMemo(() => createColumnSearch(columns), [columns]);
 
   const [state, setState] = useState(() => initialState(columns, defaultFilters));
+  useImperativeHandle(
+    ref,
+    () => ({
+      addFilter({ columnId, operator, value }) {
+        const column = columns.find((each) => each.id === columnId);
+        if (column) setState((current) => addFilter(current, column, operator, value));
+      },
+    }),
+    [columns],
+  );
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   /** A chip selected by Backspace; the next Backspace removes it (key, not index: stable). */

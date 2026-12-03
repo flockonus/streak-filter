@@ -68,6 +68,19 @@ describe('Pager', () => {
       expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('[]');
     });
 
+    it('still pages from a read-only field, which takes no typing', async () => {
+      const onPageChange = vi.fn<(page: number) => void>();
+      render(
+        <>
+          <textarea aria-label="Cell" readOnly defaultValue="Harbor View Tower" />
+          <Pager page={1} pageSize={100} total={250} onPageChange={onPageChange} shortcuts />
+        </>,
+      );
+      screen.getByRole('textbox', { name: 'Cell' }).focus();
+      await userEvent.keyboard(']');
+      expect(onPageChange).toHaveBeenLastCalledWith(2);
+    });
+
     it('ignores the keys with a modifier, at the edges, and when off', async () => {
       const onPageChange = vi.fn<(page: number) => void>();
       const { rerender } = render(

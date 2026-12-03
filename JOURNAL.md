@@ -806,3 +806,42 @@ headers `z-index: 2`, group headers 1, all contained by the table's `isolation: 
   screen the top always shows the current group, but there's no "push" of the old header by the
   new one, and collapsed headers pass under the stuck one. A push effect would need the current
   group drawn in its own sticky row, updated on scroll; not worth it for now.
+
+## 2026-12-02 — Fixed column widths, open cells, ➕ add to filter (same branch)
+
+**Fixed widths.** The table uses `table-layout: fixed` with a `<col>` per column, sized by type:
+text 16em, numbers and dates 9em. Hosts set them with `--sf-column-width-text` / `-number` /
+`-date`. Widths no longer depend on the content, so a long name can't stretch a column, and
+paging can't shift them (checked: identical on 9 pages). Spare width is shared out across the
+columns. What doesn't fit ends in "…".
+
+**Open a cell to read it all.** Clicking a non-empty cell opens its value in a read-only
+`<textarea>` laid over it (select and copy work; no editing). It's as wide as the text, from
+the column's width up to twice it, then wraps and grows down (`field-sizing: content`).
+**One cell at a time:** clicking another cell moves the view there; Escape, or a press anywhere
+outside the cells, closes it.
+
+- One `click` listener on the table, plus one `pointerdown` on the document for "outside",
+  instead of a handler per cell. That keeps rows memoised and the cells plain `<td>`s;
+  `jsx-a11y` (rightly) rejects click handlers on cells. `click` rather than `pointerdown` opens
+  the view, so the field's focus happens after the browser has moved focus for the press.
+- The open `<td>` must not clip (the field spills out), so its own text, which still sizes the
+  row, is made transparent; unclipped, it spilled out past the field.
+- Stacking inside the table: column headers 3, stuck group headers 2, the open cell 1. It goes
+  over rows and group labels, and under the sticky headers when scrolled.
+- The `[` `]` page keys now work while an open cell has focus: read-only fields take no typing.
+- Gap: cells can't be opened from the keyboard (they aren't focusable). Screen readers already
+  get the full text: the "…" is CSS only.
+
+**➕ add to filter (text columns).** `Table`'s new `onAddFilter` adds ➕ to an open text cell,
+asking for `{ column, ':', value }`. It goes through the filter bar, so the filter becomes a
+real chip: `FilterBar` takes a `ref` with `addFilter(filter)` (React 19 `ref` prop). From there
+the usual path follows: `onChange`, new results from the Worker, back to page 1, a timing line.
+
+- It's committed as if typed, so the bar's rule applies: it knocks out the filters it conflicts
+  with (`$NONE` on that column, for one). New for this path: a `:` also knocks out a `!` on the
+  same value, since the two together match nothing.
+- Adding a filter the bar already has (same column, operator, value; any case) changes nothing.
+  Two different values on one column add up, as typed `:` chips do: OR within the column.
+- An imperative handle rather than making the bar controlled: the bar's state (chips being
+  edited, knocked-out chips animating away) is richer than the `Filter[]` it reports.

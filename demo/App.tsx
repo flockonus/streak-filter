@@ -1,5 +1,12 @@
-import { Profiler, useEffect, useMemo, useState } from 'react';
-import { FilterBar, GroupBar, Pager, Table, useFilteredRows } from 'streak-filter';
+import { Profiler, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FilterBar,
+  GroupBar,
+  Pager,
+  Table,
+  useFilteredRows,
+  type FilterBarHandle,
+} from 'streak-filter';
 import { groupRows, type Filter, type Sort } from 'streak-filter/core';
 import styles from './App.module.css';
 import { DataControls } from './DataControls';
@@ -19,6 +26,8 @@ export function App() {
     [count, dataset.rows],
   );
   const [filters, setFilters] = useState<Filter[]>([]);
+  /** A cell's ➕ adds its filter through the bar, so it shows as a chip like a typed one. */
+  const filterBar = useRef<FilterBarHandle>(null);
   const [sort, setSort] = useState<Sort | null>(null);
   const [groupBy, setGroupBy] = useState<string | null>(null);
   const [page, setPage] = useState(0);
@@ -78,6 +87,7 @@ export function App() {
     <main className={styles.page}>
       <div className={styles.panel}>
         <FilterBar
+          ref={filterBar}
           columns={columns}
           onChange={fromFirstPage<Filter[]>(setFilters, describeFilters)}
           busy={visible.filtering}
@@ -97,6 +107,7 @@ export function App() {
             onPageChange={setPage}
             collapsedGroups={collapsed}
             onCollapsedGroupsChange={changeCollapsed}
+            onAddFilter={(filter) => filterBar.current?.addFilter(filter)}
             className={styles.table}
           />
         </Profiler>

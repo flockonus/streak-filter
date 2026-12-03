@@ -1,17 +1,20 @@
-import { memo, useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import {
   groupRows,
   groupsOnPage,
   nextSort,
   pageRange,
   type Column,
+  type Filter,
   type Row,
   type RowGroup,
   type Sort,
 } from '../../core/index.js';
 import { cx } from '../cx.js';
-import { createCellFormatter, type CellFormatter } from './formatCell.js';
+import { createCellFormatter } from './formatCell.js';
 import styles from './Table.module.css';
+import { TableRow, type CellActions, type CellSpec } from './TableRow.js';
+import { useOpenCell } from './useOpenCell.js';
 
 export interface TableProps {
   columns: readonly Column[];
@@ -54,6 +57,11 @@ export interface TableProps {
   collapsedGroups?: readonly string[] | undefined;
   /** Makes group headers toggles: a click collapses or expands that group. */
   onCollapsedGroupsChange?: ((ids: readonly string[]) => void) | undefined;
+  /**
+   * Adds ➕ to an open text cell: asks for an "equals" filter on its value. Usually feeds
+   * `FilterBar`'s `addFilter`, so the filter shows as a chip like a typed one.
+   */
+  onAddFilter?: ((filter: Filter) => void) | undefined;
   /** Extra class on the root (the scroll container) — size it from the host layout. */
   className?: string | undefined;
 }
@@ -67,6 +75,9 @@ export interface TableProps {
  * again, marked "continued", at the top of the next page.
  *
  * Group headers of expanded groups stick under the column headers while their rows scroll by.
+ *
+ * Columns have fixed widths by type (`--sf-column-width-*`); what doesn't fit ends in "…".
+ * Clicking a cell opens its whole value over it (one at a time), with ➕ to filter by it.
  */
 export function Table({
   columns,
@@ -80,6 +91,7 @@ export function Table({
   onPageChange,
   collapsedGroups = NONE_COLLAPSED,
   onCollapsedGroupsChange,
+  onAddFilter,
   className,
 }: TableProps) {
   const cells = useMemo(
@@ -102,6 +114,32 @@ export function Table({
 
   const root = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLTableSectionElement>(null);
+
+  const { open, close } = useOpenCell(root);
+  // The latest `onAddFilter`, behind one stable function, so rows needn't re-render for it.
+  const addFilterRef = useRef(onAddFilter);
+  useLayoutEffect(() => {
+    addFilterRef.current = onAddFilter;
+  });
+  const canAddFilter = onAddFilter !== undefined;
+  const actions = useMemo(
+    (): CellActions => ({
+      close,
+      addFilter: canAddFilter
+        ? (columnId, value) => addFilterRef.current?.({ columnId, operator: ':', value })
+        : undefined,
+    }),
+    [close, canAddFilter],
+  );
+  const row = (each: Row) => (
+    <TableRow
+      key={each.id}
+      row={each}
+      cells={cells}
+      openColumn={open?.rowId === each.id ? open.columnId : undefined}
+      actions={actions}
+    />
+  );
 
   // A new page starts at its top, as a new document would.
   useLayoutEffect(() => {
@@ -155,6 +193,11 @@ export function Table({
   return (
     <div ref={root} className={cx(styles.root, className)}>
       <table className={styles.table}>
+        <colgroup>
+          {cells.map(({ column }) => (
+            <col key={column.id} className={styles[column.type]} />
+          ))}
+        </colgroup>
         <thead ref={head}>
           <tr>
             {cells.map(({ column, className }) => (
@@ -208,17 +251,11 @@ export function Table({
                   />
                 </th>
               </tr>
-              {onPage.map((row) => (
-                <TableRow key={row.id} row={row} cells={cells} />
-              ))}
+              {onPage.map(row)}
             </tbody>
           ))
         ) : (
-          <tbody>
-            {rows.slice(start, end).map((row) => (
-              <TableRow key={row.id} row={row} cells={cells} />
-            ))}
-          </tbody>
+          <tbody>{rows.slice(start, end).map(row)}</tbody>
         )}
       </table>
     </div>
@@ -286,22 +323,3 @@ function showUnder(root: HTMLElement, head: HTMLElement, row: HTMLElement) {
   const lowest = root.getBoundingClientRect().bottom - row.offsetHeight;
   if (top < line || top > lowest) root.scrollTop += top - line;
 }
-
-interface CellSpec {
-  column: Column;
-  format: CellFormatter;
-  className: string;
-}
-
-/** Memoised: when filter results stream in, only the appended rows render. */
-const TableRow = memo(function TableRow({ row, cells }: { row: Row; cells: readonly CellSpec[] }) {
-  return (
-    <tr>
-      {cells.map(({ column, format, className }) => (
-        <td key={column.id} className={className}>
-          {format(row.values[column.id])}
-        </td>
-      ))}
-    </tr>
-  );
-});

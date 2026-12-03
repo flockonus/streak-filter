@@ -1,19 +1,14 @@
-import { startTransition, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CellValue, Row } from 'streak-filter/core';
 import { columns, rows as handWritten } from './data';
 
-/**
- * `?data=10k` loads demo/public/data-10k.json (written by `npm run demo:data`). Its first 30
- * rows are the hand-written ones, so those show while it loads, and stay if it fails.
- */
-const DATASETS: Partial<Record<string, string>> = { '10k': 'data-10k.json' };
-const file = DATASETS[new URLSearchParams(location.search).get('data') ?? ''];
+/** demo/public/data-10k.json, written by `npm run demo:data`. Its first 30 rows are `handWritten`. */
+const FILE = 'data-10k.json';
 
-export interface DemoRows {
+export interface DemoDataset {
+  /** Every row available to show: the 30 hand-written ones until the file has loaded. */
   rows: readonly Row[];
   status: 'loading' | 'ready' | 'failed';
-  /** The dataset requested, for messages. */
-  file: string | undefined;
 }
 
 /** Rows as positional cells, in the order of `columns` (by id). */
@@ -22,32 +17,27 @@ interface DataFile {
   rows: CellValue[][];
 }
 
-export function useDemoRows(): DemoRows {
-  const [state, setState] = useState<DemoRows>({
-    rows: handWritten,
-    status: file ? 'loading' : 'ready',
-    file,
-  });
+/**
+ * Starts downloading the 10,000-row set as the page loads. Nothing is shown from it until the
+ * user adds rows, so loading it costs the page nothing but the download.
+ */
+export function useDemoDataset(): DemoDataset {
+  const [state, setState] = useState<DemoDataset>({ rows: handWritten, status: 'loading' });
 
   useEffect(() => {
-    if (!file) return;
     const controller = new AbortController();
-    fetch(`${import.meta.env.BASE_URL}${file}`, { signal: controller.signal })
+    fetch(`${import.meta.env.BASE_URL}${FILE}`, { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
         return response.json() as Promise<DataFile>;
       })
       .then((data) => {
-        const rows = toRows(data);
-        // A transition: rendering 10k rows mustn't block typing in the filter bar.
-        startTransition(() => {
-          setState({ rows, status: 'ready', file });
-        });
+        setState({ rows: toRows(data), status: 'ready' });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        console.error(`Couldn't load ${file}`, error);
-        setState({ rows: handWritten, status: 'failed', file });
+        console.error(`Couldn't load ${FILE}`, error);
+        setState({ rows: handWritten, status: 'failed' });
       });
     return () => {
       controller.abort();

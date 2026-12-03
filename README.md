@@ -46,8 +46,9 @@ Empty cells match only `$NONE`.
 `Table`'s root is its scroll container: give it a height (or `flex: 1; min-height: 0`) from your
 layout.
 
-The demo shows 30 hand-written rows. `?data=10k` loads `demo/public/data-10k.json`: those 30,
-10 rows in each of 16 languages and writing systems, then Faker rows up to 10,000. Regenerate
+The demo starts with 30 hand-written rows and downloads `demo/public/data-10k.json` in the
+background; the buttons under the table add or remove 1,000 of its rows at a time. The file holds
+those 30, 10 rows in each of 16 languages and writing systems, then Faker rows up to 10,000. Regenerate
 it with `npm run demo:data` (seeded, so the output is stable).
 
 ### Theming

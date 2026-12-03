@@ -81,4 +81,35 @@ describe('Table', () => {
     const groups = screen.getAllByRole('rowgroup').slice(1); // after <thead>
     expect(groups.map((group) => within(group).getAllByRole('row').length)).toEqual([3, 2]);
   });
+
+  describe('with pageSize', () => {
+    const many: Row[] = Array.from({ length: 5 }, (_, index) => ({
+      id: `r${index}`,
+      values: { name: `Row ${index}`, budget: index < 3 ? 1 : 2 },
+    }));
+    const names = () =>
+      screen
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).queryAllByRole('cell')[0]?.textContent)
+        .filter(Boolean);
+
+    it('draws only the rows of the page, the last page possibly short', () => {
+      const { rerender } = render(<Table columns={columns} rows={many} pageSize={2} page={1} />);
+      expect(names()).toEqual(['Row 2', 'Row 3']);
+      rerender(<Table columns={columns} rows={many} pageSize={2} page={2} />);
+      expect(names()).toEqual(['Row 4']);
+      rerender(<Table columns={columns} rows={many} pageSize={2} page={9} />); // clamped
+      expect(names()).toEqual(['Row 4']);
+    });
+
+    it('counts whole groups and repeats a header cut by the page break as continued', () => {
+      render(
+        <Table columns={columns} rows={many} groupBy="budget" pageSize={2} page={1} locale="en" />,
+      );
+      const headers = screen.getAllByRole('rowheader').map((th) => th.textContent);
+      expect(headers).toEqual(['13 · continued', '22']);
+      expect(names()).toEqual(['Row 2', 'Row 3']);
+    });
+  });
 });

@@ -678,3 +678,98 @@ Open, for review:
   stacking can't reach anything outside it, ours or the host's.
 - **The empty group is labelled `((NONE))`** (was "No value", muted), styled like any other group.
   Plain text rather than a muted style, so it reads as a group of its own, in line with `$NONE`.
+
+## 2026-12-02 — Pagination (branch `pr/performance-styling`, on `pr/sorting-grouping`)
+
+**Why:** changing the sort or grouping on 10k rows froze the page. The Worker answers in
+3–10 ms; the cost was React and the browser redrawing up to 10k rows (12,700 with date groups).
+Pagination and virtualisation both fix that by drawing only a few rows. Pagination came first:
+it keeps the native `<table>` as it is (automatic column widths, sticky header and group labels,
+any row height), keeps Ctrl+F / copy / print / screen readers working on what's shown, tests in
+jsdom, needs no dependency, and matches a backend's offset/limit + total. What it costs: clicking
+instead of scrolling, groups cut by page breaks, column widths that can shift between pages.
+
+**API:** `Table` gained `pageSize` + `page` (0-based; absent `pageSize` draws every row, as
+before). New controlled `Pager` (‹ 101–200 of 9,412 ›); the host places it and holds `page`.
+Both use `pageRange` from core, which clamps a page past the end to the last page, so a page
+number held by the host never points at nothing.
+
+- **The host resets the page** on a new filter, sort or grouping (the demo wraps those setters).
+  Not done inside `Table`: it can't tell a new request from more rows streaming in.
+- **Sorting needs nothing new:** the Worker streams rows in display order, so a page is a slice
+  that only fills up. Page 1 is final after the first batch; later batches only grow the total.
+- **Groups are worked out over all rows, drawn per page.** A group's count is always its full
+  size, and a group cut by a page break shows its header again on the next page, marked
+  "· continued". Paging by group (N groups a page) was rejected: one 5k-row group would be
+  one 5k-row page.
+- **A new page scrolls the table to its top.** Horizontal scroll is kept.
+- `Pager` buttons use `aria-disabled`, not `disabled`: a disabled button drops focus to the page.
+
+**Measured** (10k rows, Chrome dev build, pane in view; longest main-thread task):
+
+| Action                      | Before     | 100 a page |
+| --------------------------- | ---------- | ---------- |
+| Sort (text / number)        | 360–740 ms | ≤ 100 ms   |
+| Group by Start date (2,700) | ~600 ms    | ≤ 50 ms    |
+| Sort within groups          | ~750 ms    | ≤ 50 ms    |
+| Back to natural order       | 700–990 ms | ≤ 85 ms    |
+
+Every action now settles in under 100 ms. (Measuring with the browser pane hidden throttles
+`requestAnimationFrame` to ~1/s, which showed up as 1 s "delays" that weren't ours.)
+
+Open, for review:
+
+- Virtualisation is still the way to get a scrolling spreadsheet. It can reuse this: `Table`
+  already draws a window of rows with groups worked out over all of them.
+- With pages, the Worker could send only the page (offset/limit + total), as a backend would.
+  Not needed at 10k: the indices are ~40 KB.
+- The pager's range is `aria-live`, so it's announced as the total grows while results stream.
+
+## 2026-12-02 — Perf logs (same branch)
+
+The demo logs one console line per interaction (sort, group, filter, page), from the click or
+keystroke to the painted result:
+
+```
+⏱ sort 预算 Budget desc  114 ms to paint · worker 6 ms (first batch 6 ms), 10,000 of 10,000 rows
+  · 2 renders, 29 ms in React · longest task 54 ms
+```
+
+**Split between library and demo.** The library never writes to the console: a host's console
+isn't ours. `useFilteredRows` leaves two standard User Timing measures per request,
+`WORKER_FIRST_BATCH` and `WORKER_DONE` (exported, with a `WorkerTiming` detail: rows matched,
+rows in all). Hosts see them in DevTools → Performance → Timings for free. `demo/perfLog.ts`
+reads them and adds the rest: React's `<Profiler>` around the table (render count and time;
+off in production builds), long tasks (how long the page froze at once; Chromium only), and
+"to paint", measured as a timeout after the next animation frame.
+
+An interaction starts in the demo's change handlers and is logged after the first commit where
+`useFilteredRows` isn't `filtering`. A newer interaction replaces one still running, so fast
+typing logs only the last.
+
+What it shows on 10k rows (dev build): the Worker takes 3–25 ms. Most of the ~60–140 ms is React
+drawing the 100-row page (~30–45 ms, dev mode) plus layout and paint.
+
+## 2026-12-02 — Pager polish, demo data controls (same branch)
+
+**The pager's arrows stay put.** The range text sits over a hidden copy of the widest text,
+`10,000–10,000 of 10,000` (CSS grid, both in one cell; digits are tabular), so its box never
+changes size whatever the page or total. New prop `widthFor` (default 10,000) sets the numbers
+room is kept for; a larger total widens it, once, past 99,999.
+
+**`[` and `]` page back and forth** (`Pager`'s `shortcuts` prop; the demo turns it on). Off by
+default: a document-wide key listener is the host's call, and two pagers on one page would both
+react. Ignored while typing in an input, textarea, select or editable content, with Ctrl / Alt /
+Cmd, during IME composition, and when another handler already took the key. The buttons carry
+`aria-keyshortcuts` and a tooltip ("Next page (])").
+
+**Demo data: buttons instead of `?data=10k`.** The query string was too hidden. The 10k file now
+starts downloading on page load, and a bar under the panel (in the page's bottom margin) adds or
+removes 1,000 rows at a time: 30 hand-written rows → 1,000 → … → 10,000. Add is disabled until the
+file has loaded and at 10,000; Remove is disabled at 30. Both use `aria-disabled`, like the
+pager, so clicking up to the limit keeps focus. Adding or removing rows is timed in the console.
+
+- Kept as JSON fetched from `demo/public`, not a JS module: it parses faster than the same data as
+  a JS object literal, and a 1.7 MB JSON `import` would make TypeScript type-check it.
+- The page became a grid (panel, then the bar). Its column needs `minmax(0, 1fr)`: with `auto`,
+  the panel grew to its table's full width and the whole page scrolled sideways.

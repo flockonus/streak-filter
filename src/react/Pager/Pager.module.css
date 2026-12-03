@@ -1,0 +1,54 @@
+@layer streak-filter {
+  .root {
+    composes: theme from '../../styles/theme.module.css';
+    display: inline-flex;
+    gap: 0.25em;
+    align-items: center;
+  }
+
+  /* Sized by the widest text (`.sizer`), so the arrows never move under the pointer; digits are
+     tabular, so any number of the same length takes the same room. */
+  .range {
+    display: inline-grid;
+    font-variant-numeric: tabular-nums;
+    color: var(--_fg-muted);
+  }
+
+  .sizer,
+  .text {
+    grid-area: 1 / 1;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .sizer {
+    visibility: hidden;
+  }
+
+  .button {
+    padding: 0 0.45em;
+    font: inherit;
+    font-size: 1.2em;
+    line-height: 1.2;
+    color: inherit;
+    cursor: pointer;
+    background: none;
+    border: 0;
+    border-radius: var(--_radius);
+  }
+
+  .button:hover {
+    background: var(--_bg-muted);
+  }
+
+  .button:focus-visible {
+    outline: 2px solid var(--_accent);
+    outline-offset: -2px;
+  }
+
+  .button[aria-disabled='true'] {
+    color: var(--_border);
+    cursor: default;
+    background: none;
+  }
+}

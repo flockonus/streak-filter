@@ -20,6 +20,8 @@ export {
 export type { Filter, FilterOperator } from './filter.js';
 export { nextSort } from './sort.js';
 export type { Sort, SortDirection } from './sort.js';
+export { pageRange } from './page.js';
+export type { PageRange } from './page.js';
 export { compileFilters } from './engine/compile.js';
 export type { RowTest } from './engine/compile.js';
 export { createFilterHost } from './engine/host.js';

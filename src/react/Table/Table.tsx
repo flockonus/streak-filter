@@ -58,7 +58,7 @@ export interface TableProps {
   /** Makes group headers toggles: a click collapses or expands that group. */
   onCollapsedGroupsChange?: ((ids: readonly string[]) => void) | undefined;
   /**
-   * Adds ➕ to an open text cell: asks for an "equals" filter on its value. Usually feeds
+   * Adds ➕ to an open text or dropdown cell: asks for an "equals" filter on its value. Usually feeds
    * `FilterBar`'s `addFilter`, so the filter shows as a chip like a typed one.
    */
   onAddFilter?: ((filter: Filter) => void) | undefined;
@@ -77,7 +77,8 @@ export interface TableProps {
  * Group headers of expanded groups stick under the column headers while their rows scroll by.
  *
  * Columns have fixed widths by type (`--sf-column-width-*`); what doesn't fit ends in "…".
- * Clicking a cell opens its whole value over it (one at a time), with ➕ to filter by it.
+ * Clicking a cell opens its whole value over it (one at a time), with ➕ to filter by it. A
+ * dropdown cell opens its set's options instead, its value marked, even when empty.
  */
 export function Table({
   columns,
@@ -264,12 +265,17 @@ export function Table({
 
 const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 
-/** Title over its type; the ▼ / ▲ is drawn by CSS from the header's `aria-sort`. */
+/**
+ * Title over its type (a dropdown's with its set: `dropdown: construction-status`); the ▼ / ▲ is
+ * drawn by CSS from the header's `aria-sort`.
+ */
 function HeaderLabel({ column }: { column: Column }) {
   return (
     <>
       <span className={styles.title}>{column.title}</span>{' '}
-      <span className={styles.type}>{column.type}</span>
+      <span className={styles.type}>
+        {column.type === 'dropdown' ? `dropdown: ${column.set.name}` : column.type}
+      </span>
       <span className={styles.arrow} />
     </>
   );

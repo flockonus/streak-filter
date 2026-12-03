@@ -60,6 +60,32 @@ describe('compileFilters', () => {
     });
   });
 
+  describe('dropdown', () => {
+    it('filters its value as text: : ~ ! $NONE, not > <', () => {
+      const set = { name: 'construction-status', options: ['Planning', 'In progress'] };
+      const status: Column = { id: 'status', title: 'Status', type: 'dropdown', set };
+      const ids = (operator: FilterOperator, value = '') =>
+        rows
+          .filter(compileFilters([status], [{ columnId: 'status', operator, value }]))
+          .map((row) => row.id);
+      expect(ids(':', 'planning')).toEqual(['b', 'c']);
+      expect(ids('~', 'prog')).toEqual(['a']);
+      expect(ids('!', 'Planning')).toEqual(['a', 'd']);
+      expect(ids('$NONE')).toEqual(['d']);
+      expect(ids('>', 'M')).toEqual(['a', 'b', 'c', 'd']);
+    });
+  });
+
+  it('filters an email address as text', () => {
+    const email: Column = { id: 'name', title: 'Email', type: 'email' };
+    const ids = (operator: FilterOperator, value: string) =>
+      rows
+        .filter(compileFilters([email], [{ columnId: 'name', operator, value }]))
+        .map((row) => row.id);
+    expect(ids('~', 'r')).toEqual(['a', 'b', 'd']);
+    expect(ids('>', 'M')).toEqual(['a', 'b', 'c', 'd']);
+  });
+
   describe('number', () => {
     it(': > < compare by value', () => {
       expect(run(['budget', ':', '12750000'])).toEqual(['b']);

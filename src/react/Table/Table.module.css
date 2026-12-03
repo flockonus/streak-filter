@@ -12,6 +12,8 @@
     --_width-text: var(--sf-column-width-text, 16em);
     --_width-number: var(--sf-column-width-number, 9em);
     --_width-date: var(--sf-column-width-date, 9em);
+    --_width-dropdown: var(--sf-column-width-dropdown, 16em);
+    --_width-email: var(--sf-column-width-email, 16em);
   }
 
   /* Fixed layout: widths come from the <col>s, never from the content, so a long name can't
@@ -34,6 +36,14 @@
 
   .date {
     width: var(--_width-date);
+  }
+
+  .dropdown {
+    width: var(--_width-dropdown);
+  }
+
+  .email {
+    width: var(--_width-email);
   }
 
   /* What doesn't fit ends in …; clicking the cell shows it all (`.expanded`). */
@@ -246,6 +256,67 @@
     background: none;
     border: 0;
     outline: 0;
+  }
+
+  /* ✉ before an email address, centred on its first line. */
+  .mailLink {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: 1.4em;
+    color: var(--_accent);
+    border-radius: 2px;
+  }
+
+  .mailLink:hover {
+    color: var(--_fg);
+  }
+
+  .mailLink:focus-visible {
+    outline: 2px solid var(--_accent);
+    outline-offset: 1px;
+  }
+
+  /* A dropdown's options, one per row; ➕ in the second column, on the marked option's row: the
+     list's rows are this grid's rows (subgrid), so the two line up whatever the options' height. */
+  .expandedOptions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.2em 0.4em;
+    align-items: center;
+  }
+
+  .options {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-column: 1;
+    outline: 0;
+  }
+
+  /* Room on the left for the ✓, so the options stay aligned. */
+  .option {
+    display: block;
+    padding-inline-start: 1.25em;
+    overflow-wrap: anywhere;
+  }
+
+  .option[aria-selected='true'] {
+    font-weight: 600;
+  }
+
+  /* The empty alt text keeps it silent: `aria-selected` says it. */
+  .option[aria-selected='true']::before {
+    content: '✓' / '';
+    display: inline-block;
+    width: 1.25em;
+    margin-inline-start: -1.25em;
+    color: var(--_accent);
+  }
+
+  /* A value that isn't in the set. */
+  .stray {
+    font-style: italic;
+    color: var(--_fg-muted);
   }
 
   .addFilter {

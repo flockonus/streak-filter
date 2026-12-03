@@ -228,4 +228,101 @@ describe('Table', () => {
       });
     });
   });
+
+  describe('email columns', () => {
+    const email: Column[] = [{ id: 'email', title: 'Contact email', type: 'email' }];
+    const addresses: Row[] = [{ id: 'a', values: { email: 'lena.fischer@example.com' } }];
+
+    it('opens with ✉, a mailto link in a new tab, and keeps ➕', async () => {
+      render(<Table columns={email} rows={addresses} onAddFilter={vi.fn()} />);
+      expect(screen.getByRole('columnheader')).toHaveTextContent('Contact email email');
+      await userEvent.click(screen.getByRole('cell', { name: 'lena.fischer@example.com' }));
+
+      const link = screen.getByRole('link', { name: 'Email lena.fischer@example.com' });
+      expect(link).toHaveAttribute('href', 'mailto:lena.fischer@example.com');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.getByRole('textbox', { name: 'Contact email' })).toHaveFocus();
+      expect(screen.getByRole('button', { name: /to filter/ })).toBeInTheDocument();
+    });
+
+    it('encodes what could add headers to the message', async () => {
+      const odd: Row[] = [{ id: 'a', values: { email: 'a@b.com?cc=x@y.com' } }];
+      render(<Table columns={email} rows={odd} />);
+      await userEvent.click(screen.getByRole('cell'));
+      expect(screen.getByRole('link')).toHaveAttribute('href', 'mailto:a@b.com%3Fcc%3Dx@y.com');
+    });
+
+    it('has no ✉ on plain text cells', async () => {
+      render(<Table columns={columns} rows={rows} />);
+      await userEvent.click(screen.getByRole('cell', { name: 'Harbor View Tower' }));
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('dropdown columns', () => {
+    const set = { name: 'construction-status', options: ['Planning', 'In progress', 'Completed'] };
+    const status: Column[] = [{ id: 'status', title: 'Status', type: 'dropdown', set }];
+    const statuses: Row[] = [
+      { id: 'a', values: { status: 'In progress' } },
+      { id: 'b', values: { status: null } },
+      { id: 'c', values: { status: 'Cancelled' } },
+    ];
+    const options = () =>
+      screen.getAllByRole('option').map((option) => ({
+        text: option.textContent,
+        selected: option.getAttribute('aria-selected'),
+      }));
+    const empty = () => screen.getAllByRole('cell')[1] ?? document.body;
+
+    it('names the set in the header', () => {
+      render(<Table columns={status} rows={statuses} />);
+      expect(screen.getByRole('columnheader')).toHaveTextContent(
+        'Status dropdown: construction-status',
+      );
+    });
+
+    it("opens the set's options, the value selected, with ➕ to filter by it", async () => {
+      const onAddFilter = vi.fn<(filter: Filter) => void>();
+      render(<Table columns={status} rows={statuses} onAddFilter={onAddFilter} />);
+      await userEvent.click(screen.getByRole('cell', { name: 'In progress' }));
+
+      const list = screen.getByRole('listbox', { name: 'Status (construction-status)' });
+      expect(list).toHaveFocus();
+      expect(options()).toEqual([
+        { text: 'Planning', selected: 'false' },
+        { text: 'In progress', selected: 'true' },
+        { text: 'Completed', selected: 'false' },
+      ]);
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Add Status: In progress to filter' }),
+      );
+      expect(onAddFilter).toHaveBeenCalledWith({
+        columnId: 'status',
+        operator: ':',
+        value: 'In progress',
+      });
+
+      await userEvent.click(list); // back from ➕, which takes no Escape (as on text cells)
+      await userEvent.keyboard('{Escape}');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+
+    it('opens an empty cell too, nothing selected and no ➕', async () => {
+      render(<Table columns={status} rows={statuses} onAddFilter={vi.fn()} />);
+      await userEvent.click(empty());
+      expect(options().map(({ selected }) => selected)).toEqual(['false', 'false', 'false']);
+      expect(screen.queryByRole('button', { name: /to filter/ })).not.toBeInTheDocument();
+    });
+
+    it('shows a value missing from the set first, selected', async () => {
+      render(<Table columns={status} rows={statuses} />);
+      await userEvent.click(screen.getByRole('cell', { name: 'Cancelled' }));
+      expect(options()[0]).toEqual({ text: 'Cancelled', selected: 'true' });
+      expect(screen.getByRole('option', { name: 'Cancelled' })).toHaveAttribute(
+        'title',
+        'Not in construction-status',
+      );
+    });
+  });
 });

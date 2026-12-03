@@ -879,3 +879,65 @@ one, shown only when grouped; now it's always there).
 - One fixed width (5.25em) for both, so chips and inputs start at the same x on both lines.
 - Placeholders now say what to do rather than repeat the label: "Choose a column…" in both
   (still "Add filter…" after a chip).
+
+## 2026-12-03 — `dropdown` column type
+
+A fourth `ColumnType`, for fields whose value is one of a named list. The list is data, not
+code: a `DropdownSet` (`{ name, options }`) the host builds at runtime (in Streak, from the
+pipeline's field settings), so options can change with no code change and no TypeScript enum.
+
+- `Column` is now a union: `{ type: 'dropdown', set: DropdownSet }` or one of the other types
+  without `set`. The type checker makes every dropdown carry its set, and nothing else carry
+  one. Plain data, so it still goes to the Worker as-is. Several columns can share one set.
+- A cell holds the option's text (`'In progress'`), as before. No ids for options yet: if a
+  rename must keep its rows, cells would hold an option id and the set would map id → label.
+- Engine: a dropdown's value filters as text (`:` `~` `!` `$SET` `$NONE`). It sorts and groups
+  in the set's order (Planning → Permitting → In progress → On hold → Completed), as a stage
+  field should. Values not in the set come after the options, in locale order, and empties last.
+- The rank lives in `sortOrder` only. The group key (`cellKey`) stays the text, so two values
+  that aren't in the set never fall into one group. Grouping uses the same `sortOrder`, so
+  groups come out in set order with no other change.
+- Demo: `status` became `dropdown: construction-status`, with its five values collected from
+  the data (all 10,000 rows use them).
+
+**Header.** The type line names the set: `dropdown: construction-status`. Dropdown columns get
+their own width, `--sf-column-width-dropdown` (16em, so the set name fits).
+
+**Open cell.** Clicking a dropdown cell opens the set's options instead of the text field. The
+cell's value is marked ✓, with ➕ beside it (same `:` filter as text cells). An empty dropdown
+cell opens too (`data-opens-empty`), with nothing marked and no ➕. A value that isn't in the
+set is listed first, in italics, titled "Not in <set>".
+
+- A read-only `listbox` with the value `aria-selected`. Screen readers then read it as "Status
+  (construction-status), In progress, selected". The listbox takes focus on open, and Escape
+  closes it, as on the text field.
+- ➕ can't go inside an option (an option's content is presentational), so it's the listbox's
+  sibling. To line it up with the marked option, the two share grid rows (CSS subgrid), with
+  no fixed row heights.
+- `<span>`s with roles, not `<ul>`/`<li>`: the popover lives in a `<td>` inside a `<span>`, and
+  jsx-a11y rejects interactive roles on list elements.
+- Read-only, like the rest of the table: picking an option doesn't change the cell.
+
+## 2026-12-03 — `email` column type
+
+A fifth `ColumnType`, plain (no set, unlike `dropdown`): text that is an address. The demo's
+Contact email uses it.
+
+- Engine: filters, sorts and groups as text. `operatorsFor` and `cellKey` now test for
+  number/date, the two non-text types, rather than listing every text-like type. The `switch`es
+  (`compile`, `sanitizeValue`, `formatCell`) still name each type, so the type checker flags a
+  missing case when a type is added.
+- Its own width, `--sf-column-width-email` (16em, as text).
+
+**Open cell.** An email cell opens like a text cell (read-only field, ➕), with ✉ on the left: a
+`mailto:` link opened in a new tab (`target="_blank"`, `rel="noopener noreferrer"`). With a
+webmail handler (Gmail), the message opens beside the pipeline instead of replacing it. With a
+desktop mail app, the browser opens the app and drops the blank tab.
+
+- The address is percent-encoded (keeping `@`), so a stray `?` or `&` in the data can't add
+  `cc` / `subject` / `body` to the message.
+- ✉ is a link, not a button: it goes somewhere. Its name is "Email <address>", with "Send email"
+  as tooltip.
+- `src/react/icons/MailIcon.tsx`: a 16×16 envelope (rounded rect plus a V), stroked in
+  `currentColor`, 1em square so it scales with the text, `aria-hidden`. The first file in an
+  `icons/` folder, so later icons have an obvious place to go. In the accent colour, like links.
